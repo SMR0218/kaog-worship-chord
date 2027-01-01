@@ -1,4 +1,4 @@
-import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=19';
+import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=20';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -7,9 +7,9 @@ import {
   normalizeKey
 } from './transpose.js';
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
-import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=19';
+import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=20';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=19';
+import { t } from './i18n.js?v=20';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -57,7 +57,7 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js?v=19';
+} from './firebase.js?v=20';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
@@ -207,8 +207,6 @@ const el = {
   btnCloseSidebar: document.getElementById('btn-close-sidebar'),
 
   btnToggleJointMode: document.getElementById('btn-toggle-joint-mode'),
-  adminSectionSwitcher: document.getElementById('admin-section-switcher'),
-  selectAdminSection: document.getElementById('select-admin-section'),
 
   jointEventControls: document.getElementById('joint-event-controls'),
   jointEventSelect: document.getElementById('joint-event-select'),
@@ -266,7 +264,6 @@ const el = {
   btnChordColor: document.getElementById('btn-chord-color'),
   btnDownloadPdf: document.getElementById('btn-download-pdf'),
   btnLangToggle: document.getElementById('btn-lang-toggle'),
-  btnHeaderJoint: document.getElementById('btn-header-joint'),
   btnOpenAdmin: document.getElementById('btn-open-admin'),
   adminHeaderLabel: document.getElementById('admin-header-label'),
   adminPendingBadge: document.getElementById('admin-pending-badge'),
@@ -317,6 +314,7 @@ const el = {
   inputArtist: document.getElementById('input-artist'),
   inputKey: document.getElementById('input-key'),
   inputTempo: document.getElementById('input-tempo'),
+  songSectionField: document.getElementById('song-section-field'),
   inputSongSection: document.getElementById('input-song-section'),
   btnToggleSmart: document.getElementById('btn-toggle-smart'),
   smartImportPanel: document.getElementById('smart-import-panel'),
@@ -1018,9 +1016,6 @@ async function startAuthenticatedAppSession(user) {
 
   // Automatically route user into their OWN department's isolated system!
   state.activeSection = sectionFromProfile(state.myProfile);
-  if (el.selectAdminSection) {
-    el.selectAdminSection.value = state.activeSection;
-  }
 
   // If user arrived via a Joint Event QR/Link (?jointEvent=...), auto-enter Joint Worship Hub!
   if (state.pendingJointEventId) {
@@ -1257,13 +1252,11 @@ function applyUiPreferences() {
   el.brandSub.textContent = isJoint ? tr('brandSubJoint') : tr('brandSubNormal');
 
   el.btnToggleJointMode.textContent = isJoint ? tr('exitJointBtn') : tr('enterJointBtn');
-  el.btnHeaderJoint.textContent = isJoint ? tr('exitJointBtn') : tr('enterJointBtn');
   el.btnExitJointBanner.textContent = tr('exitJointBtn');
 
   el.jointModeBanner.hidden = !isJoint;
   el.jointEventControls.hidden = !isJoint;
   el.jointStageExtras.hidden = !isJoint;
-  el.adminSectionSwitcher.hidden = !(state.isAdmin && !isJoint);
 
   el.tabSetlistLabel.textContent = isJoint ? tr('tabJointEvents') : tr('tabSetlist');
   el.tabLibraryLabel.textContent = isJoint ? tr('tabJointLibrary') : tr('tabLibrary');
@@ -1942,6 +1935,7 @@ function openSongModal(song = null) {
   el.youtubeVerifyBox.hidden = true;
   state.youtubeVerifySession = null;
 
+  el.songSectionField.hidden = state.mode !== 'joint';
   if (song) {
     el.modalTitle.textContent = state.ui.lang === 'en' ? `Edit Song: ${song.title}` : `编辑歌曲：${song.title}`;
     el.editSongId.value = song.id;
@@ -2735,24 +2729,9 @@ function bindEvents() {
     );
   });
 
-  el.btnHeaderJoint.addEventListener('click', () => {
-    setAppMode(state.mode === 'joint' ? 'normal' : 'joint');
-  });
-
   el.btnExitJointBanner.addEventListener('click', () => {
     setAppMode('normal');
     showToast(state.ui.lang === 'en' ? 'Returned to Normal Section Worship' : `已退出联合敬拜，回到${getBrandTitleForCurrentContext()}`);
-  });
-
-  // Super Admin Department Switcher (Normal Mode only)
-  el.selectAdminSection.addEventListener('change', (e) => {
-    if (!state.isAdmin) return;
-    state.activeSection = e.target.value;
-    state.ui.currentSongId = null;
-    subscribeToActiveSectionSetlist();
-    ensureCurrentSongSelected();
-    renderAll();
-    showToast(`已切换至：${getBrandTitleForCurrentContext()}`);
   });
 
   // Joint Worship Event Controls
@@ -2936,7 +2915,6 @@ function bindEvents() {
         const nextSec = sectionFromProfile(state.myProfile);
         if (nextSec !== state.activeSection) {
           state.activeSection = nextSec;
-          if (el.selectAdminSection) el.selectAdminSection.value = nextSec;
           subscribeToActiveSectionSetlist();
         }
         showOnlyGate('app');
