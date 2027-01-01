@@ -1,4 +1,4 @@
-const CACHE_NAME = 'worship-chord-v5';
+const CACHE_NAME = 'worship-chord-v6';
 const ASSETS = [
   './',
   './index.html',
