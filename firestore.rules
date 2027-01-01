@@ -64,6 +64,10 @@ rules_version = '2';
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
 //   - setlistKeys: map<songId, soundingKey> (optional, size <= 200) - Broadcast keys per song
 //   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
+//   - cueNotes: map<songId, note> (optional, size <= 200, keys 1..128, values 0..500) - Per-song flow / performance cues
+//   - youtubeLinks: map<songId, url> (optional, size <= 200, keys 1..128, values 0..300) - Per-song practice reference URLs
+//   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for the setlist
+//   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
 //
 // Collection: sundaySetlists
 // Document ID: {section}_{YYYY-MM-DD} (e.g., Chinese_2027-01-10, English_2027-01-10, Tamil_2027-01-10)
@@ -76,6 +80,10 @@ rules_version = '2';
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
 //   - setlistKeys: map<songId, soundingKey> (optional, size <= 200, keys 1..128, values 1..12)
 //   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
+//   - cueNotes: map<songId, note> (optional, size <= 200, keys 1..128, values 0..500) - Per-song flow / performance cues
+//   - youtubeLinks: map<songId, url> (optional, size <= 200, keys 1..128, values 0..300) - Per-song practice reference URLs
+//   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for that Sunday
+//   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
 //
 // Collection: jointEvents
 // Document ID: {eventId} (string, 1..128 chars)
@@ -88,7 +96,10 @@ rules_version = '2';
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
 //   - eventKeys: map<songId, soundingKey> (optional, size <= 100, keys 1..128, values 1..12)
 //   - cueNotes: map<songId, note> (optional, size <= 100, keys 1..128, values 0..500)
+//   - youtubeLinks: map<songId, url> (optional, size <= 100, keys 1..128, values 0..300) - Per-song practice reference URLs
 //   - roster: string (optional, 0..3000 chars) - Serving team roster / notes
+//   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for the event
+//   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
 //   - guestInviteEnabled: bool (optional) - Whether guest invite UI flag is enabled
 //   - archived: bool (optional, must be false/absent on create; archive/restore restricted to Super Admin / joint_director)
 //   - archivedAt: int (> 0) or timestamp (optional, archive/restore restricted to Super Admin / joint_director)
@@ -282,6 +293,23 @@ service cloud.firestore {
         && (listVal.size() < 10 || isValidString(listVal[9], 1, 40));
     }
 
+    function isValidServingRolesList(listVal) {
+      return listVal is list
+        && listVal.size() <= 12
+        && (listVal.size() < 1 || isValidString(listVal[0], 1, 40))
+        && (listVal.size() < 2 || isValidString(listVal[1], 1, 40))
+        && (listVal.size() < 3 || isValidString(listVal[2], 1, 40))
+        && (listVal.size() < 4 || isValidString(listVal[3], 1, 40))
+        && (listVal.size() < 5 || isValidString(listVal[4], 1, 40))
+        && (listVal.size() < 6 || isValidString(listVal[5], 1, 40))
+        && (listVal.size() < 7 || isValidString(listVal[6], 1, 40))
+        && (listVal.size() < 8 || isValidString(listVal[7], 1, 40))
+        && (listVal.size() < 9 || isValidString(listVal[8], 1, 40))
+        && (listVal.size() < 10 || isValidString(listVal[9], 1, 40))
+        && (listVal.size() < 11 || isValidString(listVal[10], 1, 40))
+        && (listVal.size() < 12 || isValidString(listVal[11], 1, 40));
+    }
+
     function isValidBoundedStringMap(mapVal, maxSize, minValLen, maxValLen) {
       return mapVal is map
         && mapVal.size() <= maxSize
@@ -294,6 +322,35 @@ service cloud.firestore {
             && isValidString(mapVal[mapVal.keys()[mapVal.size() - 1]], minValLen, maxValLen)
           )
         );
+    }
+
+    function isValidRosterEntry(mapVal, keys, idx) {
+      return keys.size() <= idx
+        || (
+          isValidString(keys[idx], 1, 128)
+          && isValidString(mapVal[keys[idx]], 0, 120)
+        );
+    }
+
+    function isValidRosterNamesEntries(mapVal, keys) {
+      return isValidRosterEntry(mapVal, keys, 0)
+        && isValidRosterEntry(mapVal, keys, 1)
+        && isValidRosterEntry(mapVal, keys, 2)
+        && isValidRosterEntry(mapVal, keys, 3)
+        && isValidRosterEntry(mapVal, keys, 4)
+        && isValidRosterEntry(mapVal, keys, 5)
+        && isValidRosterEntry(mapVal, keys, 6)
+        && isValidRosterEntry(mapVal, keys, 7)
+        && isValidRosterEntry(mapVal, keys, 8)
+        && isValidRosterEntry(mapVal, keys, 9)
+        && isValidRosterEntry(mapVal, keys, 10)
+        && isValidRosterEntry(mapVal, keys, 11);
+    }
+
+    function isValidRosterNamesMap(mapVal) {
+      return mapVal is map
+        && mapVal.size() <= 12
+        && isValidRosterNamesEntries(mapVal, mapVal.keys());
     }
 
     function isValidSetlistDocId(docId) {
@@ -346,7 +403,10 @@ service cloud.firestore {
 
     function isValidSetlistConfig(data) {
       let requiredFields = ['songIds', 'updatedAt', 'updatedBy'];
-      let allowedFields = ['songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode'];
+      let allowedFields = [
+        'songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode',
+        'cueNotes', 'youtubeLinks', 'servingRoles', 'rosterNames'
+      ];
       return hasRequiredFields(requiredFields)
         && hasOnlyAllowedFields(allowedFields)
         && isValidList(data.songIds, 200)
@@ -363,12 +423,19 @@ service cloud.firestore {
         && (
           !('sortMode' in data)
           || (data.sortMode is string && data.sortMode in ['custom', 'alpha'])
-        );
+        )
+        && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 200, 0, 500))
+        && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 200, 0, 300))
+        && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
+        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames));
     }
 
     function isValidSundaySetlist(data, docId) {
       let requiredFields = ['section', 'date', 'songIds', 'updatedAt', 'updatedBy'];
-      let allowedFields = ['section', 'date', 'songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode'];
+      let allowedFields = [
+        'section', 'date', 'songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode',
+        'cueNotes', 'youtubeLinks', 'servingRoles', 'rosterNames'
+      ];
       return hasRequiredFields(requiredFields)
         && hasOnlyAllowedFields(allowedFields)
         && data.section is string
@@ -390,14 +457,19 @@ service cloud.firestore {
         && (
           !('sortMode' in data)
           || (data.sortMode is string && data.sortMode in ['custom', 'alpha'])
-        );
+        )
+        && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 200, 0, 500))
+        && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 200, 0, 300))
+        && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
+        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames));
     }
 
     function isValidJointEvent(data, eventId) {
       let requiredFields = ['title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy'];
       let allowedFields = [
         'title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy',
-        'eventKeys', 'cueNotes', 'roster', 'guestInviteEnabled',
+        'eventKeys', 'cueNotes', 'youtubeLinks', 'roster', 'servingRoles', 'rosterNames',
+        'guestInviteEnabled',
         'archived', 'archivedAt', 'archivedBy', 'restoreDismissed'
       ];
       return eventId.size() >= 1
@@ -417,7 +489,10 @@ service cloud.firestore {
         )
         && (!('eventKeys' in data) || isValidBoundedStringMap(data.eventKeys, 100, 1, 12))
         && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 100, 0, 500))
+        && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 100, 0, 300))
         && (!('roster' in data) || isValidString(data.roster, 0, 3000))
+        && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
+        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
         && (!('guestInviteEnabled' in data) || data.guestInviteEnabled is bool)
         && (!('archived' in data) || data.archived is bool)
         && (!('archivedAt' in data) || isValidTimestampOrInt(data.archivedAt))
