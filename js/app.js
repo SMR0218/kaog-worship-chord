@@ -204,6 +204,22 @@ const state = {
   pasteSetlistParsed: null,
   songPrefs: {},
 
+  // Boot Intro Lifecycle (Runs immediately during app load — NO separate loading page!)
+  bootIntroState: 'idle', // 'idle' | 'playing' | 'revealed' | 'dismissed'
+  bootDestination: 'pending', // 'pending' | 'app' | 'auth' | 'lang' | 'profile' | 'kicked'
+  bootWaitingToEnter: false,
+  bootPostEnterAction: null,
+
+  // Super Admin Sandbox Inspect Mode (Zero Cloud/Local Writes; Full Restore on Exit!)
+  inspectMode: {
+    active: false,
+    section: 'English',
+    role: 'viewer', // 'viewer' | 'sunday_leader' | 'editor' | 'section_leader' | 'admin'
+    langMode: 'auto'
+  },
+  inspectSnapshot: null,
+  inspectCloudBuffer: {},
+
   // Serving Role & Adaptive Stage View
   servingRole: '', // '' | 'leader' | 'vocals' | 'drums' | 'piano1' | 'piano2' | 'guitar' | 'bass'
   bassShowFullChords: false,
@@ -248,7 +264,21 @@ let welcomeCounterRaf = null;
 let welcomeOnEnterCallback = null;
 let welcomeReadyToEnter = false;
 
+function isRealAdmin() {
+  return Boolean(state.isAdmin);
+}
+
+function isEffectiveAdmin() {
+  if (state.inspectMode.active) {
+    return state.inspectMode.role === 'admin';
+  }
+  return Boolean(state.isAdmin);
+}
+
 function isSectionLeader() {
+  if (state.inspectMode.active) {
+    return state.inspectMode.role === 'section_leader';
+  }
   return Boolean(
     !state.isAdmin &&
     state.isApprovedEditor &&
@@ -257,7 +287,17 @@ function isSectionLeader() {
   );
 }
 
+function getEffectiveLeaderSection() {
+  if (state.inspectMode.active && state.inspectMode.role === 'section_leader') {
+    return state.inspectMode.section;
+  }
+  return state.leaderSection;
+}
+
 function isJointDirector() {
+  if (state.inspectMode.active) {
+    return false;
+  }
   return Boolean(
     !state.isAdmin &&
     state.isApprovedEditor &&
@@ -266,6 +306,9 @@ function isJointDirector() {
 }
 
 function canEditSongs() {
+  if (state.inspectMode.active) {
+    return ['editor', 'section_leader', 'admin'].includes(state.inspectMode.role);
+  }
   return Boolean(state.isAdmin || state.isApprovedEditor);
 }
 
@@ -274,6 +317,9 @@ function canEditSongs() {
  * for a specific Sunday setlist or Joint Event document (mirrors firestore.rules exactly).
  */
 function isDesignatedLeaderForDoc(docObj) {
+  if (state.inspectMode.active) {
+    return state.inspectMode.role === 'sunday_leader';
+  }
   if (!docObj || !state.user || !state.myProfile || state.myProfile.kicked) return false;
   const uids = Array.isArray(docObj.leaderUids) ? docObj.leaderUids : [];
   if (uids.length > 0) {
@@ -294,6 +340,9 @@ function isDesignatedLeaderForDoc(docObj) {
 }
 
 function isDesignatedCurrentSetlistLeader() {
+  if (state.inspectMode.active) {
+    return state.inspectMode.role === 'sunday_leader';
+  }
   if (state.mode === 'joint') {
     const evt = getActiveJointEvent();
     return Boolean(evt && !evt.archived && isDesignatedLeaderForDoc(evt));
@@ -311,6 +360,7 @@ function canManageCurrentSetlist() {
  * is assigned as the Worship Leader (领诗) in their active section.
  */
 function findMyUpcomingLeaderDuty() {
+  if (state.inspectMode.active) return null;
   if (!state.user || !state.myProfile || state.mode !== 'normal') return null;
   const todayIso = toIsoDate(new Date());
   const secMap = state.sundaySetlistsBySection[state.activeSection] || {};
@@ -321,7 +371,7 @@ function findMyUpcomingLeaderDuty() {
 }
 
 function canOpenAdminPanel() {
-  return Boolean(state.isAdmin || isSectionLeader());
+  return Boolean(isEffectiveAdmin() || isSectionLeader());
 }
 
 /**
@@ -330,7 +380,7 @@ function canOpenAdminPanel() {
  * and restore a backed-up Joint Event on Re-Entry!
  */
 function canArchiveJointEvents() {
-  return Boolean(state.isAdmin || isJointDirector());
+  return Boolean(isEffectiveAdmin() || isJointDirector());
 }
 
 function sectionFromProfile(profile) {
@@ -355,7 +405,6 @@ const el = {
   riCounterNum: document.getElementById('ri-counter-num'),
   btnWelcomeEnter: document.getElementById('btn-welcome-enter'),
   welcomeEnterLabel: document.getElementById('welcome-enter-label'),
-  btnWelcomeReplay: document.getElementById('btn-welcome-replay'),
 
   jointIntroOverlay: document.getElementById('joint-intro-overlay'),
   jointIntroText: document.getElementById('joint-intro-text'),
@@ -448,8 +497,15 @@ const el = {
   btnLogout: document.getElementById('btn-logout'),
   btnRequestEditSidebar: document.getElementById('btn-request-edit-sidebar'),
   btnOpenAdminSidebar: document.getElementById('btn-open-admin-sidebar'),
+  btnOpenInspectSidebar: document.getElementById('btn-open-inspect-sidebar'),
   adminManageLabel: document.getElementById('admin-manage-label'),
   adminPendingBadgeSidebar: document.getElementById('admin-pending-badge-sidebar'),
+
+  inspectModeBanner: document.getElementById('inspect-mode-banner'),
+  inspectBannerDesc: document.getElementById('inspect-banner-desc'),
+  inspectQuickSection: document.getElementById('inspect-quick-section'),
+  inspectQuickRole: document.getElementById('inspect-quick-role'),
+  btnExitInspect: document.getElementById('btn-exit-inspect'),
 
   jointModeBanner: document.getElementById('joint-mode-banner'),
   jointBannerInfo: document.getElementById('joint-banner-info'),
@@ -476,6 +532,7 @@ const el = {
   btnChordColor: document.getElementById('btn-chord-color'),
   btnDownloadPdf: document.getElementById('btn-download-pdf'),
   btnLangToggle: document.getElementById('btn-lang-toggle'),
+  btnOpenInspect: document.getElementById('btn-open-inspect'),
   btnOpenAdmin: document.getElementById('btn-open-admin'),
   adminHeaderLabel: document.getElementById('admin-header-label'),
   adminPendingBadge: document.getElementById('admin-pending-badge'),
@@ -703,6 +760,14 @@ const el = {
   setlistImportPreview: document.getElementById('setlist-import-preview'),
   btnConfirmImportSetlist: document.getElementById('btn-confirm-import-setlist'),
 
+  inspectModeModal: document.getElementById('inspect-mode-modal'),
+  btnCloseInspectModal: document.getElementById('btn-close-inspect-modal'),
+  btnCancelInspectModal: document.getElementById('btn-cancel-inspect-modal'),
+  inspectModeForm: document.getElementById('inspect-mode-form'),
+  selectInspectSection: document.getElementById('select-inspect-section'),
+  selectInspectRole: document.getElementById('select-inspect-role'),
+  selectInspectLang: document.getElementById('select-inspect-lang'),
+
   chordDiagramModal: document.getElementById('chord-diagram-modal'),
   chordDiagramTitle: document.getElementById('chord-diagram-title'),
   chordDiagramSubtitle: document.getElementById('chord-diagram-subtitle'),
@@ -888,6 +953,7 @@ function loadPersonalPrefs() {
 }
 
 function saveOfflineSnapshot() {
+  if (state.inspectMode.active) return;
   safeSetStorage(STORAGE_KEYS.OFFLINE_SNAPSHOT, JSON.stringify({
     sundaySetlistsBySection: state.sundaySetlistsBySection,
     legacySetlist: state.legacySetlist,
@@ -901,10 +967,12 @@ function saveOfflineSnapshot() {
 }
 
 function saveSongPrefs() {
+  if (state.inspectMode.active) return;
   safeSetStorage(STORAGE_KEYS.SONG_PREFS, JSON.stringify(state.songPrefs));
 }
 
 function saveUiPrefs() {
+  if (state.inspectMode.active) return;
   safeSetStorage(STORAGE_KEYS.UI_PREFS, JSON.stringify({
     lang: state.ui.lang,
     fontSize: state.ui.fontSize,
@@ -913,6 +981,229 @@ function saveUiPrefs() {
     currentSongId: state.ui.currentSongId,
     sidebarCollapsedDesktop: state.ui.sidebarCollapsedDesktop
   }));
+}
+
+// --- Super Admin Inspect Mode (Pure In-Memory Sandbox: Zero Cloud Writes, Full Restore on Exit!) ---
+function resolveInspectLang(section, langMode) {
+  if (langMode === 'zh' || langMode === 'en' || langMode === 'ta') return langMode;
+  if (section === 'English') return 'en';
+  if (section === 'Tamil') return 'ta';
+  return 'zh';
+}
+
+function openInspectModeModal() {
+  if (!isRealAdmin()) return;
+  if (state.inspectMode.active) {
+    el.selectInspectSection.value = state.inspectMode.section;
+    el.selectInspectRole.value = state.inspectMode.role;
+    el.selectInspectLang.value = state.inspectMode.langMode || 'auto';
+  } else {
+    el.selectInspectSection.value = state.activeSection === 'Chinese' ? 'English' : 'Chinese';
+    el.selectInspectRole.value = 'viewer';
+    el.selectInspectLang.value = 'auto';
+  }
+  el.inspectModeModal.hidden = false;
+}
+
+function closeInspectModeModal() {
+  el.inspectModeModal.hidden = true;
+}
+
+function enterInspectMode({ section, role, langMode = 'auto' }) {
+  if (!isRealAdmin()) return;
+  const targetSec = ['Chinese', 'English', 'Tamil'].includes(section) ? section : 'English';
+  const targetRole = ['viewer', 'sunday_leader', 'editor', 'section_leader', 'admin'].includes(role) ? role : 'viewer';
+
+  // Take a complete deep snapshot ONLY on first entry (preserve original baseline when switching mid-inspect!)
+  if (!state.inspectMode.active) {
+    state.inspectCloudBuffer = {};
+    state.inspectSnapshot = cloneData({
+      mode: state.mode,
+      activeSection: state.activeSection,
+      selectedSundayDate: state.selectedSundayDate,
+      servingRole: state.servingRole,
+      bassShowFullChords: state.bassShowFullChords,
+      stageLyricsOnly: state.stageLyricsOnly,
+      jointDeptFilter: state.jointDeptFilter,
+      jointLangSectionFilter: state.jointLangSectionFilter,
+      activeJointEventId: state.activeJointEventId,
+      myEditRequest: state.myEditRequest,
+      ui: state.ui,
+      songPrefs: state.songPrefs,
+      songs: state.songs,
+      trashedSongs: state.trashedSongs,
+      sundaySetlistsBySection: state.sundaySetlistsBySection,
+      legacySetlist: state.legacySetlist,
+      legacySetlistKeys: state.legacySetlistKeys,
+      legacySetlistSortMode: state.legacySetlistSortMode,
+      legacyCueNotes: state.legacyCueNotes,
+      legacyYoutubeLinks: state.legacyYoutubeLinks,
+      legacyServingRoles: state.legacyServingRoles,
+      legacyRosterNames: state.legacyRosterNames,
+      legacyServiceTheme: state.legacyServiceTheme,
+      legacyServiceNotes: state.legacyServiceNotes,
+      legacyLeaderNames: state.legacyLeaderNames,
+      legacyLeaderUids: state.legacyLeaderUids,
+      jointEvents: state.jointEvents
+    });
+  }
+
+  state.inspectMode = {
+    active: true,
+    section: targetSec,
+    role: targetRole,
+    langMode
+  };
+
+  state.mode = 'normal';
+  state.activeSection = targetSec;
+  state.ui.lang = resolveInspectLang(targetSec, langMode);
+  state.ui.activeTab = 'library';
+  state.ui.searchQuery = '';
+  state.ui.currentSongId = null;
+  state.servingRole = '';
+  state.stageLyricsOnly = false;
+  state.bassShowFullChords = false;
+  state.myEditRequest = null;
+
+  // Populate clean sandbox legacy setlist for inspected department
+  const secDated = state.sundaySetlistsBySection[targetSec]?.[state.selectedSundayDate];
+  state.legacySetlist = secDated ? [...(secDated.songIds || [])] : [];
+  state.legacySetlistKeys = secDated ? { ...(secDated.setlistKeys || {}) } : {};
+  state.legacySetlistSortMode = secDated?.sortMode || 'custom';
+  state.legacyCueNotes = secDated ? { ...(secDated.cueNotes || {}) } : {};
+  state.legacyYoutubeLinks = secDated ? { ...(secDated.youtubeLinks || {}) } : {};
+  state.legacyServingRoles = secDated?.servingRoles ? [...secDated.servingRoles] : null;
+  state.legacyRosterNames = secDated ? { ...(secDated.rosterNames || {}) } : {};
+  state.legacyServiceTheme = secDated?.serviceTheme || '';
+  state.legacyServiceNotes = secDated?.serviceNotes || '';
+
+  applySingleLanguageToGates();
+  ensureCurrentSongSelected();
+  renderAll();
+  showToast(`🧪 已进入「${formatSectionLabel(targetSec, '', 'zh')}」无痕巡检模式（操作不记录云端，退出恢复原状）`);
+}
+
+function exitInspectMode() {
+  if (!state.inspectMode.active) return;
+  const snap = state.inspectSnapshot;
+  const buf = state.inspectCloudBuffer || {};
+
+  state.inspectMode.active = false;
+  state.inspectSnapshot = null;
+  state.inspectCloudBuffer = {};
+
+  if (snap) {
+    state.mode = snap.mode;
+    state.activeSection = snap.activeSection;
+    state.selectedSundayDate = snap.selectedSundayDate;
+    state.servingRole = snap.servingRole;
+    state.bassShowFullChords = snap.bassShowFullChords;
+    state.stageLyricsOnly = snap.stageLyricsOnly;
+    state.jointDeptFilter = snap.jointDeptFilter;
+    state.jointLangSectionFilter = snap.jointLangSectionFilter;
+    state.activeJointEventId = snap.activeJointEventId;
+    state.myEditRequest = snap.myEditRequest;
+    state.ui = snap.ui;
+    state.songPrefs = snap.songPrefs;
+    state.songs = buf.songs ? mergeCatalogWithCloudSongs(buf.songs.active, buf.songs.trashed) : snap.songs;
+    state.trashedSongs = buf.songs ? buf.songs.trashed : snap.trashedSongs;
+    state.sundaySetlistsBySection = buf.sundaySetlists || snap.sundaySetlistsBySection;
+    state.legacySetlist = snap.legacySetlist;
+    state.legacySetlistKeys = snap.legacySetlistKeys;
+    state.legacySetlistSortMode = snap.legacySetlistSortMode;
+    state.legacyCueNotes = snap.legacyCueNotes;
+    state.legacyYoutubeLinks = snap.legacyYoutubeLinks;
+    state.legacyServingRoles = snap.legacyServingRoles;
+    state.legacyRosterNames = snap.legacyRosterNames;
+    state.legacyServiceTheme = snap.legacyServiceTheme;
+    state.legacyServiceNotes = snap.legacyServiceNotes;
+    state.legacyLeaderNames = snap.legacyLeaderNames;
+    state.legacyLeaderUids = snap.legacyLeaderUids;
+    state.jointEvents = buf.jointEvents || snap.jointEvents;
+  }
+
+  subscribeToActiveSectionSetlist();
+  applySingleLanguageToGates();
+  ensureCurrentSongSelected();
+  renderAll();
+  showToast('✅ 已退出巡检模式，所有部门歌库、歌单与设置均已恢复原状（未产生任何云端记录）！');
+}
+
+// --- Sandbox-Aware Cloud Persistence Wrappers (NEVER touch Firestore during Inspect Mode!) ---
+async function persistSong(songObj, editorLabel) {
+  if (state.inspectMode.active) {
+    const clean = {
+      ...songObj,
+      section: songObj.section || state.activeSection,
+      updatedAt: Date.now(),
+      updatedBy: `${editorLabel} [巡检沙盒]`,
+      deleted: false
+    };
+    const idx = state.songs.findIndex((s) => s.id === clean.id);
+    if (idx >= 0) state.songs[idx] = clean;
+    else state.songs.unshift(clean);
+    renderAll();
+    return;
+  }
+  await saveSongToCloud(songObj, editorLabel);
+}
+
+async function persistSoftDeleteSong(song, editorLabel) {
+  if (state.inspectMode.active) {
+    state.songs = state.songs.filter((s) => s.id !== song.id);
+    state.trashedSongs.unshift({
+      ...song,
+      deleted: true,
+      deletedAt: Date.now(),
+      deletedBy: `${editorLabel} [巡检沙盒]`
+    });
+    ensureCurrentSongSelected();
+    renderAll();
+    return;
+  }
+  await softDeleteSongInCloud(song, editorLabel);
+}
+
+async function persistJointEvent(evt, userLabel, opts = {}) {
+  if (state.inspectMode.active) {
+    const updated = { ...evt, updatedAt: Date.now(), updatedBy: `${userLabel} [巡检沙盒]` };
+    const idx = state.jointEvents.findIndex((e) => e.id === updated.id);
+    if (idx >= 0) state.jointEvents[idx] = updated;
+    else state.jointEvents.unshift(updated);
+    renderAll();
+    return;
+  }
+  await saveJointEventToCloud(evt, userLabel, opts);
+}
+
+async function persistArchiveJointEvent(evt, actor) {
+  if (state.inspectMode.active) {
+    const idx = state.jointEvents.findIndex((e) => e.id === evt.id);
+    if (idx >= 0) {
+      state.jointEvents[idx] = {
+        ...state.jointEvents[idx],
+        archived: true,
+        archivedAt: Date.now(),
+        archivedBy: `${actor} [巡检沙盒]`,
+        restoreDismissed: false
+      };
+    }
+    return;
+  }
+  await archiveJointEventAsBackup(evt, actor);
+}
+
+async function persistRestoreJointEvent(evt, actor) {
+  if (state.inspectMode.active) {
+    const idx = state.jointEvents.findIndex((e) => e.id === evt.id);
+    if (idx >= 0) {
+      state.jointEvents[idx] = { ...state.jointEvents[idx], archived: false };
+    }
+    renderAll();
+    return;
+  }
+  await restoreArchivedJointEvent(evt, actor);
 }
 
 let toastTimer = null;
@@ -1028,6 +1319,32 @@ async function saveCurrentNormalSetlist(overrides = {}, targetDateOverride = '')
     isDesignatedLeaderOnly: isLeaderOnly
   };
   const userEmail = state.user?.email || 'editor';
+  if (state.inspectMode.active) {
+    if (!state.sundaySetlistsBySection[state.activeSection]) {
+      state.sundaySetlistsBySection[state.activeSection] = {};
+    }
+    state.sundaySetlistsBySection[state.activeSection][targetDate] = {
+      id: `${state.activeSection}_${targetDate}`,
+      section: state.activeSection,
+      date: targetDate,
+      ...merged,
+      updatedAt: Date.now(),
+      updatedBy: `${userEmail} [巡检沙盒]`
+    };
+    if (targetDate === getUpcomingSundayIso()) {
+      state.legacySetlist = [...merged.songIds];
+      state.legacySetlistKeys = { ...merged.setlistKeys };
+      state.legacySetlistSortMode = merged.sortMode;
+      state.legacyCueNotes = { ...merged.cueNotes };
+      state.legacyYoutubeLinks = { ...merged.youtubeLinks };
+      state.legacyServingRoles = merged.servingRoles ? [...merged.servingRoles] : null;
+      state.legacyRosterNames = { ...merged.rosterNames };
+      state.legacyServiceTheme = merged.serviceTheme || '';
+      state.legacyServiceNotes = merged.serviceNotes || '';
+    }
+    renderAll();
+    return;
+  }
   await saveSundaySetlistForDateToCloud(
     state.activeSection,
     targetDate,
@@ -1083,7 +1400,9 @@ function applyServingRole(roleKey, { silent = false } = {}) {
   const clean = ALL_SERVING_ROLES.includes(roleKey) ? roleKey : '';
   const prevRole = state.servingRole;
   state.servingRole = clean;
-  safeSetStorage(STORAGE_KEYS.SERVING_ROLE, clean);
+  if (!state.inspectMode.active) {
+    safeSetStorage(STORAGE_KEYS.SERVING_ROLE, clean);
+  }
 
   if (clean === 'vocals') {
     state.stageLyricsOnly = true;
@@ -1523,7 +1842,7 @@ function ensureCurrentSongSelected() {
   }
 }
 
-// --- Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + Pause + Click "Enter" 3D Zoom-Through ---
+// --- Codegrid / Realevate-Inspired Boot Intro (Replaces Separate Loading Screen; Waits for Click "Enter") ---
 function clearWelcomeTimers() {
   for (const id of welcomeTimers) clearTimeout(id);
   welcomeTimers = [];
@@ -1542,42 +1861,8 @@ function pickRandomWorshipCovers(count = 4) {
   return pool.slice(0, count);
 }
 
-function triggerWelcomeEnterPortal() {
-  if (!el.loginWelcomeOverlay || el.loginWelcomeOverlay.hidden) return;
-  if (el.loginWelcomeOverlay.classList.contains('zoom-through')) return;
-  clearWelcomeTimers();
-
-  // Ensure the final KAOG Logo is visible if user clicked Enter early
-  const logoSlide = el.riCoversLayer?.querySelector('.ri-cover-slide.is-logo');
-  if (logoSlide) logoSlide.classList.add('reveal');
-
-  el.loginWelcomeOverlay.classList.add('zoom-through');
-  el.appShell.classList.remove('app-entering');
-  el.appShell.classList.add('app-entered');
-
-  const cb = welcomeOnEnterCallback;
-  welcomeOnEnterCallback = null;
-  welcomeReadyToEnter = false;
-
-  const tDone = setTimeout(() => {
-    el.loginWelcomeOverlay.hidden = true;
-    el.loginWelcomeOverlay.classList.remove('revealed', 'ri-ready', 'zoom-through');
-    el.appShell.classList.remove('app-entering', 'app-entered');
-    if (typeof cb === 'function') cb();
-  }, 940);
-  welcomeTimers.push(tDone);
-}
-
-function playLoginWelcomeAnimation(onDone) {
-  if (!el.loginWelcomeOverlay || !el.riCoversLayer) {
-    if (typeof onDone === 'function') onDone();
-    return;
-  }
-  clearWelcomeTimers();
-  welcomeOnEnterCallback = typeof onDone === 'function' ? onDone : welcomeOnEnterCallback;
-  welcomeReadyToEnter = false;
-
-  // Populate localized editorial text
+function syncBootIntroText() {
+  if (!el.loginWelcomeOverlay) return;
   const memberName = (state.myProfile?.name || state.user?.displayName || '').trim();
   const isEn = state.ui.lang === 'en';
   const isTa = state.ui.lang === 'ta';
@@ -1586,21 +1871,110 @@ function playLoginWelcomeAnimation(onDone) {
   el.welcomeSub.textContent = tr('loginWelcomeSub');
   el.welcomeMember.textContent = memberName
     ? (isEn ? `Hello, ${memberName}` : isTa ? `வணக்கம், ${memberName}` : `你好，${memberName}`)
-    : getBrandTitleForCurrentContext();
-  el.welcomeEnterLabel.textContent = tr('loginEnterBtn');
-  el.btnWelcomeReplay.textContent = `↺ ${tr('loginReplayBtn')}`;
+    : (state.bootDestination === 'auth' ? 'KAOG Worship' : getBrandTitleForCurrentContext());
+
+  if (state.bootWaitingToEnter) {
+    el.welcomeEnterLabel.textContent = isEn ? 'Connecting...' : isTa ? 'இணைக்கிறது...' : '正在进入...';
+  } else if (state.bootDestination === 'auth') {
+    el.welcomeEnterLabel.textContent = isEn ? 'Sign In & Enter' : isTa ? 'உள்நுழைந்து நுழைய' : '登录并进入';
+  } else {
+    el.welcomeEnterLabel.textContent = tr('loginEnterBtn');
+  }
 
   const marqueeStr = tr('loginMarqueeText');
   el.welcomeMarquee1.textContent = marqueeStr;
   el.welcomeMarquee2.textContent = marqueeStr;
   el.welcomeMarquee3.textContent = marqueeStr;
   el.welcomeMarquee4.textContent = marqueeStr;
+}
 
-  // Reset overlay classes to dark navy preloader state
+function setBootDestination(dest, postEnterAction = null) {
+  state.bootDestination = dest;
+  if (postEnterAction !== null) {
+    state.bootPostEnterAction = postEnterAction;
+  }
+
+  if (state.bootIntroState === 'dismissed') {
+    // Boot intro is already gone — reveal destination gate immediately
+    showOnlyGate(dest === 'pending' ? 'loading' : dest);
+    if (dest === 'app' && typeof state.bootPostEnterAction === 'function') {
+      const fn = state.bootPostEnterAction;
+      state.bootPostEnterAction = null;
+      fn();
+    }
+    return;
+  }
+
+  // While boot intro is covering the screen, silently prepare the real gate underneath (NEVER flash #auth-loading!)
+  if (dest !== 'pending') {
+    showOnlyGate(dest);
+  }
+  syncBootIntroText();
+
+  // If the user already clicked "进入" while auth was still connecting, complete portal immediately!
+  if (state.bootWaitingToEnter && dest !== 'pending') {
+    state.bootWaitingToEnter = false;
+    triggerWelcomeEnterPortal();
+  }
+}
+
+function triggerWelcomeEnterPortal() {
+  if (!el.loginWelcomeOverlay || el.loginWelcomeOverlay.hidden) return;
+  if (el.loginWelcomeOverlay.classList.contains('zoom-through')) return;
+
+  // If Firebase Auth is still resolving on very slow network, wait cleanly and enter the instant it finishes
+  if (state.bootDestination === 'pending') {
+    state.bootWaitingToEnter = true;
+    syncBootIntroText();
+    return;
+  }
+
+  clearWelcomeTimers();
+
+  // Ensure the final KAOG Logo is visible
+  const logoSlide = el.riCoversLayer?.querySelector('.ri-cover-slide.is-logo');
+  if (logoSlide) logoSlide.classList.add('reveal');
+
+  showOnlyGate(state.bootDestination);
+  el.loginWelcomeOverlay.classList.add('zoom-through');
+  if (state.bootDestination === 'app') {
+    el.appShell.classList.remove('app-entering');
+    el.appShell.classList.add('app-entered');
+  }
+
+  const cb = state.bootPostEnterAction;
+  state.bootPostEnterAction = null;
+  welcomeReadyToEnter = false;
+
+  const tDone = setTimeout(() => {
+    state.bootIntroState = 'dismissed';
+    el.loginWelcomeOverlay.hidden = true;
+    el.loginWelcomeOverlay.classList.remove('revealed', 'ri-ready', 'zoom-through');
+    el.appShell.classList.remove('app-entering', 'app-entered');
+    if (typeof cb === 'function') cb();
+  }, 940);
+  welcomeTimers.push(tDone);
+}
+
+function startBootIntroAnimation() {
+  if (!el.loginWelcomeOverlay || !el.riCoversLayer) {
+    state.bootIntroState = 'dismissed';
+    return;
+  }
+  clearWelcomeTimers();
+  state.bootIntroState = 'playing';
+  state.bootWaitingToEnter = false;
+  welcomeReadyToEnter = false;
+
+  syncBootIntroText();
+
+  // Reset overlay classes to dark navy preloader state (already visible on initial HTML paint!)
   el.loginWelcomeOverlay.classList.remove('revealed', 'ri-ready', 'zoom-through');
   el.appShell.classList.remove('app-entered');
   el.appShell.classList.add('app-entering');
   el.riCounterNum.textContent = '00';
+  el.authLoading.hidden = true;
+  el.loginWelcomeOverlay.hidden = false;
 
   // Build 5-card center square stack: 4 RANDOM famous worship covers + 5th FINAL KAOG Logo!
   const chosenCovers = pickRandomWorshipCovers(4);
@@ -1622,14 +1996,11 @@ function playLoginWelcomeAnimation(onDone) {
     return div;
   });
 
-  el.loginWelcomeOverlay.hidden = false;
-
   // Smooth rolling counter 00 -> 100 synchronized with the 5 unhurried square reveals (~3.55s)
   const totalCountDuration = 3550;
   const startTs = performance.now();
   const tickCounter = (now) => {
     const progress = Math.min(1, (now - startTs) / totalCountDuration);
-    // Ease-in-out curve matching the deliberate Codegrid cadence
     const eased = progress < 0.5
       ? 2 * progress * progress
       : 1 - Math.pow(-2 * progress + 2, 2) / 2;
@@ -1645,7 +2016,6 @@ function playLoginWelcomeAnimation(onDone) {
   welcomeCounterRaf = requestAnimationFrame(tickCounter);
 
   // Unhurried, deliberate center-outward square cover reveals:
-  // Cover 1 (0.20s) -> Cover 2 (0.90s) -> Cover 3 (1.60s) -> Cover 4 (2.30s) -> FINAL KAOG LOGO (3.00s)
   const revealDelays = [200, 900, 1600, 2300, 3000];
   slideNodes.forEach((node, idx) => {
     const tid = setTimeout(() => {
@@ -1655,8 +2025,10 @@ function playLoginWelcomeAnimation(onDone) {
   });
 
   // Phase 2 (3.75s): Upward white curtain wipe + giant marquee + masked text + "进入" CTA!
-  // Then PAUSES gracefully here until the user explicitly clicks "进入"!
+  // PAUSES here until the user clicks "进入"!
   const tReveal = setTimeout(() => {
+    state.bootIntroState = 'revealed';
+    syncBootIntroText();
     el.loginWelcomeOverlay.classList.add('revealed');
     welcomeReadyToEnter = true;
     const tReady = setTimeout(() => {
@@ -1843,6 +2215,7 @@ function subscribeToActiveSectionSetlist() {
   setlistUnsub = subscribeSetlistConfig(
     targetSection,
     (cfg) => {
+      if (state.inspectMode.active) return;
       if (state.activeSection !== targetSection) return;
       if (cfg) {
         state.legacySetlist = cfg.songIds;
@@ -2350,7 +2723,7 @@ async function handleSignedInUser(user) {
   state.myEditRequest = null;
 
   if (!safeGetStorage(STORAGE_KEYS.LANG_CHOSEN)) {
-    showOnlyGate('lang');
+    setBootDestination('lang');
     return;
   }
 
@@ -2359,18 +2732,21 @@ async function handleSignedInUser(user) {
 
 async function continuePostLanguageSignIn(user) {
   applySingleLanguageToGates();
-  showOnlyGate('loading');
+  if (state.bootIntroState === 'dismissed') {
+    showOnlyGate('loading');
+  }
 
   try {
     const profile = await fetchMyUserProfile(user.uid);
     if (profile && profile.kicked === true && !state.isAdmin) {
       state.myProfile = profile;
-      showOnlyGate('kicked');
+      setBootDestination('kicked');
       return;
     }
 
     if (!profile || !profile.profileCompleted || !profile.name || !profile.section) {
       openProfileGate(user, false);
+      setBootDestination('profile');
       return;
     }
 
@@ -2385,6 +2761,7 @@ async function continuePostLanguageSignIn(user) {
   } catch (err) {
     console.error('Profile check error:', err);
     openProfileGate(user, false);
+    setBootDestination('profile');
   }
 }
 
@@ -2465,8 +2842,6 @@ async function startAuthenticatedAppSession(user) {
     state.mode = 'normal';
   }
 
-  showOnlyGate('app');
-
   if (state.songs.length === 0) {
     state.songs = mergeCatalogWithCloudSongs([], []);
     if (state.legacySetlist.length === 0 && state.activeSection === 'Chinese') {
@@ -2486,18 +2861,8 @@ async function startAuthenticatedAppSession(user) {
     }
   };
 
-  // Play the luxury 3D Login Welcome Zoom-Through animation once per login session!
-  const animKey = `${LOGIN_ANIM_SESSION_PREFIX}${user.uid}`;
-  let alreadyPlayedWelcome = false;
-  try { alreadyPlayedWelcome = sessionStorage.getItem(animKey) === '1'; } catch {}
-  if (!alreadyPlayedWelcome) {
-    try { sessionStorage.setItem(animKey, '1'); } catch {}
-    playLoginWelcomeAnimation(afterWelcomeDone);
-  } else if (enteredViaJointQr) {
-    playJointIntroAnimation(afterWelcomeDone);
-  } else if (enteredViaSundayQr) {
-    afterWelcomeDone();
-  }
+  // Boot intro is ALREADY playing during load! Simply attach destination & post-enter action cleanly.
+  setBootDestination('app', afterWelcomeDone);
 
   // Live watch own profile for immediate Kick enforcement
   unsubscribers.push(
@@ -2527,6 +2892,10 @@ async function startAuthenticatedAppSession(user) {
   unsubscribers.push(
     subscribeSongs(
       ({ active, trashed }) => {
+        if (state.inspectMode.active) {
+          state.inspectCloudBuffer.songs = { active, trashed };
+          return;
+        }
         state.songs = mergeCatalogWithCloudSongs(active, trashed);
         state.trashedSongs = trashed;
         ensureCurrentSongSelected();
@@ -2547,6 +2916,10 @@ async function startAuthenticatedAppSession(user) {
   unsubscribers.push(
     subscribeSundaySetlists(
       (bySec) => {
+        if (state.inspectMode.active) {
+          state.inspectCloudBuffer.sundaySetlists = bySec;
+          return;
+        }
         state.sundaySetlistsBySection = bySec;
         saveOfflineSnapshot();
         if (state.pendingSundayTarget && state.mode === 'normal') {
@@ -2573,6 +2946,10 @@ async function startAuthenticatedAppSession(user) {
   unsubscribers.push(
     subscribeJointEvents(
       (events) => {
+        if (state.inspectMode.active) {
+          state.inspectCloudBuffer.jointEvents = events;
+          return;
+        }
         state.jointEvents = events;
         saveOfflineSnapshot();
         const activeEvts = getActiveJointEvents();
@@ -2693,8 +3070,13 @@ function showSignedOutGate() {
   state.sundaySetlistsBySection = { Chinese: {}, English: {}, Tamil: {} };
   state.mode = 'normal';
 
+  if (state.inspectMode.active) {
+    state.inspectMode.active = false;
+    state.inspectSnapshot = null;
+    state.inspectCloudBuffer = {};
+  }
   el.authError.hidden = true;
-  showOnlyGate('auth');
+  setBootDestination('auth');
 }
 
 // --- Rendering ---
@@ -2785,6 +3167,23 @@ function applyUiPreferences() {
   el.jointEventControls.hidden = !isJoint;
   el.jointStageExtras.hidden = !isJoint;
 
+  // Super Admin Inspect Mode Sandbox Top Banner
+  const isInspect = state.inspectMode.active;
+  el.inspectModeBanner.hidden = !isInspect;
+  if (isInspect) {
+    el.inspectQuickSection.value = state.inspectMode.section;
+    el.inspectQuickRole.value = state.inspectMode.role;
+    const roleLabelMap = {
+      viewer: '普通成员',
+      sunday_leader: '当天主日领诗',
+      editor: '已获批编辑',
+      section_leader: '部门组长',
+      admin: '管理员视角'
+    };
+    el.inspectBannerDesc.textContent =
+      `正在巡检「${formatSectionLabel(state.inspectMode.section, '', 'zh')}」· 模拟${roleLabelMap[state.inspectMode.role] || ''} · 所有改动均不写入云端`;
+  }
+
   // Normal Sunday Calendar Date, Roster & QR Display
   const dmy = formatDmyDate(state.selectedSundayDate);
   const isUpcomingSun = state.selectedSundayDate === getUpcomingSundayIso();
@@ -2842,9 +3241,10 @@ function applyUiPreferences() {
 
 function getScopedPendingEditRequests() {
   const pending = state.allEditRequests.filter((r) => r.status === 'pending');
-  if (state.isAdmin) return pending;
+  if (isEffectiveAdmin()) return pending;
   if (isSectionLeader()) {
-    return pending.filter((r) => state.userSectionCache[r.uid]?.section === state.leaderSection);
+    const sec = getEffectiveLeaderSection();
+    return pending.filter((r) => state.userSectionCache[r.uid]?.section === sec);
   }
   return [];
 }
@@ -2855,8 +3255,10 @@ function renderUserRoleUi() {
   const prof = state.myProfile;
 
   const displayName = prof?.name || user.displayName || user.email || 'Member';
-  const sectionShort = prof ? formatSectionLabel(prof.section, prof.otherSection, state.ui.lang) : '';
-  el.userName.textContent = sectionShort ? `${displayName} · ${sectionShort}` : displayName;
+  const shownSection = state.inspectMode.active
+    ? formatSectionLabel(state.inspectMode.section, '', state.ui.lang)
+    : (prof ? formatSectionLabel(prof.section, prof.otherSection, state.ui.lang) : '');
+  el.userName.textContent = shownSection ? `${displayName} · ${shownSection}` : displayName;
 
   if (user.photoURL && /^https?:\/\//.test(user.photoURL)) {
     el.userAvatar.src = user.photoURL;
@@ -2868,17 +3270,17 @@ function renderUserRoleUi() {
   const canEdit = canEditSongs();
   el.userRoleBadge.className = 'user-role-badge';
 
-  if (state.isAdmin) {
+  if (isEffectiveAdmin()) {
     el.userRoleBadge.textContent = tr('roleAdmin');
     el.userRoleBadge.classList.add('role-admin');
   } else if (isJointDirector()) {
     el.userRoleBadge.textContent = tr('roleDirector');
     el.userRoleBadge.classList.add('role-admin');
   } else if (isSectionLeader()) {
-    const secName = formatSectionLabel(state.leaderSection, '', state.ui.lang);
+    const secName = formatSectionLabel(getEffectiveLeaderSection(), '', state.ui.lang);
     el.userRoleBadge.textContent = `${tr('roleLeader')} (${secName})`;
     el.userRoleBadge.classList.add('role-admin');
-  } else if (state.isApprovedEditor) {
+  } else if (canEdit) {
     el.userRoleBadge.textContent = tr('roleEditor');
     el.userRoleBadge.classList.add('role-editor');
   } else if (state.myEditRequest?.status === 'pending') {
@@ -2892,7 +3294,12 @@ function renderUserRoleUi() {
   const canManageSet = canManageCurrentSetlist();
   el.btnOpenAdmin.hidden = !showAdmin;
   el.btnOpenAdminSidebar.hidden = !showAdmin;
-  el.btnResetDefaults.hidden = !(state.isAdmin && state.mode === 'normal' && state.activeSection === 'Chinese');
+  // Inspect Mode entry buttons are ALWAYS available to the real Super Admin!
+  el.btnOpenInspect.hidden = !isRealAdmin();
+  el.btnOpenInspectSidebar.hidden = !isRealAdmin();
+  el.btnOpenInspect.textContent = state.inspectMode.active ? '🧪 巡检中' : '🧪 巡检';
+  el.btnOpenInspectSidebar.textContent = state.inspectMode.active ? '🧪 切换巡检设置 / 退出' : '🧪 部门巡检 (Inspect Mode)';
+  el.btnResetDefaults.hidden = !(isEffectiveAdmin() && !state.inspectMode.active && state.mode === 'normal' && state.activeSection === 'Chinese');
   el.btnBroadcastKey.hidden = !canManageSet;
   el.btnPasteSetlist.hidden = !canManageSet;
   el.btnPasteSetlist.textContent = state.ui.lang === 'en' ? '📋 Paste WhatsApp Setlist' : '📋 粘贴导入歌单';
@@ -3519,7 +3926,7 @@ async function toggleSetlist(songId) {
       nextIds.push(songId);
     }
     try {
-      await saveJointEventToCloud(
+      await persistJointEvent(
         { ...activeEvt, songIds: nextIds, eventKeys: nextKeys, cueNotes: nextCues },
         state.user.email,
         { isDesignatedLeaderOnly: !canEditSongs() }
@@ -3577,7 +3984,7 @@ async function moveSetlistItem(index, delta) {
     if (state.mode === 'joint') {
       const activeEvt = getActiveJointEvent();
       if (!activeEvt) return;
-      await saveJointEventToCloud(
+      await persistJointEvent(
         { ...activeEvt, songIds: validIds },
         state.user.email,
         { isDesignatedLeaderOnly: !canEditSongs() }
@@ -3607,7 +4014,7 @@ async function deleteSong(songId) {
 
   try {
     const editorLabel = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
-    await softDeleteSongInCloud(song, editorLabel);
+    await persistSoftDeleteSong(song, editorLabel);
     const curCfg = getActiveNormalSetlistConfig();
     const nextSetlist = curCfg.songIds.filter((id) => id !== songId);
     if (nextSetlist.length !== curCfg.songIds.length) {
@@ -3845,13 +4252,15 @@ async function triggerPdfDownload(includeChords) {
       const keyLabel = includeChords
         ? (keys.capo > 0 ? `${keys.soundingKey} (Capo ${keys.capo}→${keys.playedKey})` : `${keys.soundingKey} 调`)
         : '纯歌词版';
-      logPdfDownloadToCloud({
-        user: state.user,
-        profile: state.myProfile,
-        song: enrichedSong,
-        includeChords,
-        keyLabel
-      }).catch((err) => console.warn('PDF log skipped:', err));
+      if (!state.inspectMode.active) {
+        logPdfDownloadToCloud({
+          user: state.user,
+          profile: state.myProfile,
+          song: enrichedSong,
+          includeChords,
+          keyLabel
+        }).catch((err) => console.warn('PDF log skipped:', err));
+      }
     }
   } catch (err) {
     console.error('PDF export failed:', err);
@@ -3899,13 +4308,15 @@ async function triggerSetlistBundlePdf(includeChords) {
           ? `Exported ${info.pageCount}-page Setlist PDF: ${info.filename}`
           : `已打包导出整份歌单（共 ${info.pageCount} 页）：${info.filename}`
       );
-      logPdfDownloadToCloud({
-        user: state.user,
-        profile: state.myProfile,
-        song: { id: isJoint ? (activeEvt?.id || 'joint-bundle') : `setlist-${state.selectedSundayDate}`, title: `${bundleLabel} (${info.pageCount}首)` },
-        includeChords,
-        keyLabel: includeChords ? '歌单含和弦' : '歌单纯歌词'
-      }).catch(() => {});
+      if (!state.inspectMode.active) {
+        logPdfDownloadToCloud({
+          user: state.user,
+          profile: state.myProfile,
+          song: { id: isJoint ? (activeEvt?.id || 'joint-bundle') : `setlist-${state.selectedSundayDate}`, title: `${bundleLabel} (${info.pageCount}首)` },
+          includeChords,
+          keyLabel: includeChords ? '歌单含和弦' : '歌单纯歌词'
+        }).catch(() => {});
+      }
     }
   } catch (err) {
     console.error('Bundle PDF failed:', err);
@@ -3975,7 +4386,7 @@ function renderRequestEditModal() {
 // Modal: Admin Center
 function openAdminModal(initialTab = null) {
   if (!canOpenAdminPanel()) return;
-  if (!state.isAdmin) state.adminActiveTab = 'approvals';
+  if (!isEffectiveAdmin()) state.adminActiveTab = 'approvals';
   else if (initialTab) state.adminActiveTab = initialTab;
   renderAdminModal();
   el.adminModal.hidden = false;
@@ -3986,18 +4397,18 @@ function closeAdminModal() {
 }
 
 function setAdminTab(tab) {
-  if (!state.isAdmin && tab !== 'approvals') return;
+  if (!isEffectiveAdmin() && tab !== 'approvals') return;
   state.adminActiveTab = tab;
   renderAdminModal();
 }
 
 function renderAdminModal() {
-  const superAdmin = state.isAdmin;
+  const superAdmin = isEffectiveAdmin();
   const pending = getScopedPendingEditRequests();
 
   el.adminModalTitle.textContent = superAdmin
-    ? '🛡 最高管理员后台（KAOG 全教会）'
-    : `⭐ 部门组长审批（${formatSectionLabel(state.leaderSection, '', 'zh')}）`;
+    ? (state.inspectMode.active ? '🧪 [巡检沙盒] 最高管理员后台（只读预览）' : '🛡 最高管理员后台（KAOG 全教会）')
+    : `⭐ 部门组长审批（${formatSectionLabel(getEffectiveLeaderSection(), '', 'zh')}）${state.inspectMode.active ? ' · 巡检预览' : ''}`;
 
   el.adminTabUsers.hidden = !superAdmin;
   el.adminTabPdfs.hidden = !superAdmin;
@@ -4053,6 +4464,10 @@ function renderAdminApprovalsTab(pending) {
       btnOk.className = 'btn btn-primary';
       btnOk.textContent = '✅ 批准';
       btnOk.addEventListener('click', async () => {
+        if (state.inspectMode.active) {
+          showToast('🧪 [巡检沙盒] 预览模式不会修改真实权限记录');
+          return;
+        }
         btnOk.disabled = true;
         try {
           await adminApproveEditor(req, approverEmail);
@@ -4069,6 +4484,10 @@ function renderAdminApprovalsTab(pending) {
       btnNo.className = 'btn btn-danger';
       btnNo.textContent = '拒绝';
       btnNo.addEventListener('click', async () => {
+        if (state.inspectMode.active) {
+          showToast('🧪 [巡检沙盒] 预览模式不会修改真实权限记录');
+          return;
+        }
         btnNo.disabled = true;
         try {
           await adminRejectRequest(req.uid, approverEmail);
@@ -4087,7 +4506,8 @@ function renderAdminApprovalsTab(pending) {
 
   let editors = state.allApprovedEditors.filter((e) => e.approved);
   if (!superAdmin && isSectionLeader()) {
-    editors = editors.filter((e) => state.userSectionCache[e.uid]?.section === state.leaderSection);
+    const sec = getEffectiveLeaderSection();
+    editors = editors.filter((e) => state.userSectionCache[e.uid]?.section === sec);
   }
 
   el.adminEditorsList.innerHTML = '';
@@ -4131,6 +4551,11 @@ function renderAdminApprovalsTab(pending) {
           <option value="leader:Tamil"${curVal === 'leader:Tamil' ? ' selected' : ''}>⭐ 淡米尔部组长</option>
         `;
         roleSelect.addEventListener('change', async () => {
+          if (state.inspectMode.active) {
+            showToast('🧪 [巡检沙盒] 预览模式不会修改真实职务');
+            renderAdminModal();
+            return;
+          }
           const val = roleSelect.value;
           try {
             if (val === 'joint_director') {
@@ -4158,6 +4583,10 @@ function renderAdminApprovalsTab(pending) {
         btnRevoke.className = 'btn btn-danger';
         btnRevoke.textContent = '撤销权限';
         btnRevoke.addEventListener('click', async () => {
+          if (state.inspectMode.active) {
+            showToast('🧪 [巡检沙盒] 预览模式不会撤销真实权限');
+            return;
+          }
           if (!confirm(`确定要撤销 ${ed.displayName || ed.email} 的编辑权限吗？`)) return;
           try {
             await adminRevokeEditor(ed.uid, approverEmail);
@@ -4234,6 +4663,10 @@ function renderAdminUsersTab() {
         btnRestore.className = 'btn btn-primary';
         btnRestore.textContent = '♻️ 恢复账号';
         btnRestore.addEventListener('click', async () => {
+          if (state.inspectMode.active) {
+            showToast('🧪 [巡检沙盒] 预览模式不会修改成员状态');
+            return;
+          }
           btnRestore.disabled = true;
           try {
             await adminRestoreUser(u.uid);
@@ -4251,6 +4684,10 @@ function renderAdminUsersTab() {
         btnKick.className = 'btn btn-danger';
         btnKick.textContent = '🚫 踢出 (Kick)';
         btnKick.addEventListener('click', async () => {
+          if (state.inspectMode.active) {
+            showToast('🧪 [巡检沙盒] 预览模式不会踢出真实成员');
+            return;
+          }
           if (!confirm(`确定要踢出账号「${u.name || u.email}」吗？踢出后对方将立即无法进入歌库，且编辑权限会被移除。`)) return;
           btnKick.disabled = true;
           try {
@@ -4344,6 +4781,14 @@ function renderAdminTrashTab() {
     btnRestore.className = 'btn btn-primary';
     btnRestore.textContent = '♻️ 恢复';
     btnRestore.addEventListener('click', async () => {
+      if (state.inspectMode.active) {
+        state.trashedSongs = state.trashedSongs.filter((s) => s.id !== song.id);
+        state.songs.unshift({ ...song, deleted: false });
+        renderAdminModal();
+        renderAll();
+        showToast(`🧪 [巡检沙盒] 已本地模拟恢复《${song.title}》`);
+        return;
+      }
       btnRestore.disabled = true;
       try {
         await adminRestoreSongFromTrash(song.id, state.user.email);
@@ -4360,6 +4805,12 @@ function renderAdminTrashTab() {
     btnPerm.className = 'btn btn-danger';
     btnPerm.textContent = '彻底删除';
     btnPerm.addEventListener('click', async () => {
+      if (state.inspectMode.active) {
+        state.trashedSongs = state.trashedSongs.filter((s) => s.id !== song.id);
+        renderAdminModal();
+        showToast(`🧪 [巡检沙盒] 已本地模拟清空《${song.title}》`);
+        return;
+      }
       if (!confirm(`确定要彻底永久删除《${song.title}》吗？此操作无法撤销！`)) return;
       btnPerm.disabled = true;
       try {
@@ -4470,7 +4921,9 @@ function bindEvents() {
     const order = ['zh', 'en', 'ta'];
     const nextIdx = (order.indexOf(state.ui.lang) + 1) % order.length;
     state.ui.lang = order[nextIdx];
-    safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
+    if (!state.inspectMode.active) {
+      safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
+    }
     saveUiPrefs();
     applySingleLanguageToGates();
     renderAll();
@@ -4506,7 +4959,7 @@ function bindEvents() {
     el.btnExitArchiveEvent.disabled = true;
     try {
       const actor = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
-      await archiveJointEventAsBackup(evt, actor);
+      await persistArchiveJointEvent(evt, actor);
       el.jointExitModal.hidden = true;
       state.activeJointEventId = null;
       setAppMode('normal');
@@ -4535,7 +4988,7 @@ function bindEvents() {
     el.btnConfirmRestoreEvent.disabled = true;
     try {
       const actor = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
-      await restoreArchivedJointEvent(evt, actor);
+      await persistRestoreJointEvent(evt, actor);
       state.activeJointEventId = evt.id;
       state.pendingRestoreEvent = null;
       el.jointRestoreModal.hidden = true;
@@ -4556,21 +5009,55 @@ function bindEvents() {
     const evt = state.pendingRestoreEvent;
     el.jointRestoreModal.hidden = true;
     state.pendingRestoreEvent = null;
-    if (!evt) return;
+    if (!evt || state.inspectMode.active) return;
     try {
       const actor = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
       await dismissArchivedJointEventPrompt(evt, actor);
     } catch {}
   });
 
-  // Intro Welcome Portal: Explicit "Enter" button + Replay button + Center Logo click
+  // Intro Welcome Portal: Explicit "Enter" button + Center Logo click (Replay button removed)
   el.btnWelcomeEnter.addEventListener('click', () => triggerWelcomeEnterPortal());
   el.riStackBox.addEventListener('click', () => {
     if (welcomeReadyToEnter) triggerWelcomeEnterPortal();
   });
-  el.btnWelcomeReplay.addEventListener('click', () => {
-    playLoginWelcomeAnimation(welcomeOnEnterCallback);
+
+  // Super Admin Inspect Mode (Sandbox Preview) Controls
+  el.btnOpenInspect.addEventListener('click', openInspectModeModal);
+  el.btnOpenInspectSidebar.addEventListener('click', openInspectModeModal);
+  el.btnCloseInspectModal.addEventListener('click', closeInspectModeModal);
+  el.btnCancelInspectModal.addEventListener('click', closeInspectModeModal);
+  el.inspectModeModal.addEventListener('click', (e) => {
+    if (e.target === el.inspectModeModal) closeInspectModeModal();
   });
+  el.inspectModeForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!isRealAdmin()) return;
+    closeInspectModeModal();
+    if (window.innerWidth <= 900) closeSidebar();
+    enterInspectMode({
+      section: el.selectInspectSection.value,
+      role: el.selectInspectRole.value,
+      langMode: el.selectInspectLang.value
+    });
+  });
+  el.inspectQuickSection.addEventListener('change', (e) => {
+    if (!state.inspectMode.active) return;
+    enterInspectMode({
+      section: e.target.value,
+      role: state.inspectMode.role,
+      langMode: state.inspectMode.langMode
+    });
+  });
+  el.inspectQuickRole.addEventListener('change', (e) => {
+    if (!state.inspectMode.active) return;
+    enterInspectMode({
+      section: state.inspectMode.section,
+      role: e.target.value,
+      langMode: state.inspectMode.langMode
+    });
+  });
+  el.btnExitInspect.addEventListener('click', exitInspectMode);
 
   // Normal Sunday Calendar, Roster & QR Share Buttons
   el.btnOpenNormalCalendar.addEventListener('click', () => openCalendarModal('normal'));
@@ -4874,7 +5361,7 @@ function bindEvents() {
     else delete nextCues[song.id];
     try {
       if (isJoint) {
-        await saveJointEventToCloud(
+        await persistJointEvent(
           { ...evt, cueNotes: nextCues },
           state.user.email,
           { isDesignatedLeaderOnly: !canEditSongs() }
@@ -4882,7 +5369,7 @@ function bindEvents() {
       } else {
         await saveCurrentNormalSetlist({ cueNotes: nextCues });
       }
-      showToast(state.ui.lang === 'en' ? 'Cue note saved!' : '敬拜提示已同步给全团！');
+      showToast(state.inspectMode.active ? '🧪 [巡检沙盒] 提示已在本地模拟保存（不写入云端）' : (state.ui.lang === 'en' ? 'Cue note saved!' : '敬拜提示已同步给全团！'));
     } catch (err) {
       console.error(err);
       showToast('保存提示失败');
@@ -4914,7 +5401,7 @@ function bindEvents() {
     else delete nextLinks[song.id];
     try {
       if (isJoint) {
-        await saveJointEventToCloud(
+        await persistJointEvent(
           { ...evt, youtubeLinks: nextLinks },
           state.user.email,
           { isDesignatedLeaderOnly: !canEditSongs() }
@@ -4922,7 +5409,7 @@ function bindEvents() {
       } else {
         await saveCurrentNormalSetlist({ youtubeLinks: nextLinks });
       }
-      showToast(state.ui.lang === 'en' ? 'Practice link saved!' : '原曲练习链接已同步！');
+      showToast(state.inspectMode.active ? '🧪 [巡检沙盒] 链接已在本地模拟保存（不写入云端）' : (state.ui.lang === 'en' ? 'Practice link saved!' : '原曲练习链接已同步！'));
     } catch (err) {
       console.error(err);
       showToast('保存练习链接失败');
@@ -4959,7 +5446,7 @@ function bindEvents() {
     const servingRoles = checkedRoles.length > 0 ? checkedRoles : [...ALL_SERVING_ROLES];
 
     try {
-      await saveJointEventToCloud(
+      await persistJointEvent(
         {
           ...(existingEvt || {}),
           id,
@@ -5046,6 +5533,12 @@ function bindEvents() {
     el.btnSaveProfile.textContent = isEn ? 'Saving...' : '正在保存...';
     try {
       if (state.editingOwnProfile && state.myProfile) {
+        if (state.inspectMode.active) {
+          state.editingOwnProfile = false;
+          showOnlyGate('app');
+          showToast('🧪 [巡检沙盒] 预览模式不会修改真实个人资料');
+          return;
+        }
         state.myProfile = await updateMyUserProfile(state.user, state.myProfile, { name, section, otherSection });
         state.editingOwnProfile = false;
         const nextSec = sectionFromProfile(state.myProfile);
@@ -5210,7 +5703,7 @@ function bindEvents() {
           const newId = `song-${Date.now()}-${idx}`;
           const newTitle = await enrichChineseTitleWithEnglish(primary?.title || item.rawTitle, primary?.artist || '');
           const editorLabel = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
-          await saveSongToCloud(
+          await persistSong(
             {
               id: newId,
               title: newTitle,
@@ -5251,7 +5744,7 @@ function bindEvents() {
         const finalCues = { ...(evt.cueNotes || {}), ...importedCues };
         const finalYts = { ...(evt.youtubeLinks || {}), ...importedYts };
         const finalKeys = { ...(evt.eventKeys || {}), ...importedKeys };
-        await saveJointEventToCloud(
+        await persistJointEvent(
           { ...evt, songIds: finalIds, cueNotes: finalCues, youtubeLinks: finalYts, eventKeys: finalKeys },
           state.user.email,
           { isDesignatedLeaderOnly: !canEditSongs() }
@@ -5351,7 +5844,7 @@ function bindEvents() {
       const nextKeys = { ...(evt.eventKeys || {}), [song.id]: keys.soundingKey };
       const nextIds = (evt.songIds || []).includes(song.id) ? evt.songIds : [...(evt.songIds || []), song.id];
       try {
-        await saveJointEventToCloud(
+        await persistJointEvent(
           { ...evt, songIds: nextIds, eventKeys: nextKeys },
           state.user.email,
           { isDesignatedLeaderOnly: !canEditSongs() }
@@ -5519,6 +6012,10 @@ function bindEvents() {
   el.adminTabTrash.addEventListener('click', () => setAdminTab('trash'));
 
   el.btnAdminTestEmail.addEventListener('click', async () => {
+    if (state.inspectMode.active) {
+      showToast('🧪 [巡检沙盒] 预览模式不发送测试邮件');
+      return;
+    }
     el.btnAdminTestEmail.disabled = true;
     try {
       const ok = await sendAdminTestNotificationEmail();
@@ -5586,6 +6083,13 @@ function bindEvents() {
   el.reqEditForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.user) return;
+    if (state.inspectMode.active) {
+      state.myEditRequest = { status: 'pending', reason: el.inputReqReason.value.trim(), requestedAt: Date.now() };
+      renderRequestEditModal();
+      renderUserRoleUi();
+      showToast('🧪 [巡检沙盒] 已模拟提交编辑申请（不会发邮件或写入云端）');
+      return;
+    }
     el.btnSubmitReq.disabled = true;
     el.btnSubmitReq.textContent = '正在提交并发送邮件...';
     try {
@@ -5847,14 +6351,16 @@ function bindEvents() {
         title = await enrichChineseTitleWithEnglish(title, artist);
       }
       const editorLabel = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
-      await saveSongToCloud({ id, title, artist, originalKey, tempo, section, content }, editorLabel);
+      await persistSong({ id, title, artist, originalKey, tempo, section, content }, editorLabel);
       state.ui.currentSongId = id;
       saveUiPrefs();
       closeSongModal();
       showToast(
-        el.editSongId.value
-          ? (state.ui.lang === 'en' ? `Updated "${title}"` : `已更新《${title}》（云端已同步）`)
-          : (state.ui.lang === 'en' ? `Added "${title}"` : `已新增《${title}》（云端已同步）`)
+        state.inspectMode.active
+          ? `🧪 [巡检沙盒] 已本地模拟保存《${title}》（退出巡检后自动清除）`
+          : (el.editSongId.value
+            ? (state.ui.lang === 'en' ? `Updated "${title}"` : `已更新《${title}》（云端已同步）`)
+            : (state.ui.lang === 'en' ? `Added "${title}"` : `已新增《${title}》（云端已同步）`))
       );
     } catch (err) {
       console.error(err);
@@ -5878,6 +6384,7 @@ function bindEvents() {
 
     if (e.key === 'Escape') {
       if (!el.chordDiagramModal.hidden) closeChordDiagramModal();
+      else if (!el.inspectModeModal.hidden) closeInspectModeModal();
       else if (!el.pasteSetlistModal.hidden) closePasteSetlistModal();
       else if (!el.servingRoleModal.hidden) closeServingRoleModal();
       else if (!el.sundayRosterModal.hidden) closeSundayRosterModal();
@@ -5923,25 +6430,27 @@ async function init() {
     !el.btnParseRoster ||
     !el.pasteSetlistModal ||
     !el.btnPasteSetlist ||
+    !el.inspectModeModal ||
+    !el.inspectModeBanner ||
     !el.leaderDutyBanner ||
     !el.servingRoleModal ||
     !el.sundayRosterModal ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v32') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v32', '1');
+      if (sessionStorage.getItem('wc_html_heal_v33') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v33', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=32`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=33`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v32'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v33'); } catch {}
   }
 
   capturePendingUrlParams();
@@ -5950,6 +6459,9 @@ async function init() {
   applyUiPreferences();
   bindEvents();
   registerSW();
+
+  // Start the Codegrid Worship Cover Intro IMMEDIATELY during initial load (no separate Loading screen!)
+  startBootIntroAnimation();
 
   await consumeRedirectLogin();
 
