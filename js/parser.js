@@ -202,11 +202,128 @@ export function convertTwoLineToChordPro(rawText) {
 }
 
 /**
+ * Normalize a parsed line for duplicate detection:
+ * - If the line has lyrics, normalize lyric characters (ignoring spaces, punctuation & case).
+ * - If the line is chord-only (e.g. Intro / Interlude), normalize its chord sequence.
+ */
+function getParsedLineSignature(lineItem) {
+  if (!lineItem || lineItem.type !== 'line') return '';
+  const rawLyric = lineItem.segments.map((s) => s.lyric || '').join('');
+  const normLyric = rawLyric
+    .toLowerCase()
+    .replace(/[\s，,。\.！!？?、；;：:'"“”‘’()（）\[\]【】《》\-—~·]/g, '');
+  if (normLyric.length > 0) {
+    return `L:${normLyric}`;
+  }
+  const normChords = lineItem.segments
+    .map((s) => (s.chord || '').trim())
+    .filter(Boolean)
+    .join('|');
+  return normChords ? `C:${normChords}` : '';
+}
+
+/**
+ * Remove immediate consecutive repeated line blocks inside a section
+ * (e.g., 1-line, 2-line, 3-line, or 4-line identical loops such as a Verse/Chorus pasted twice).
+ */
+function deduplicateLinesInSection(lines) {
+  let current = [...lines];
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+    const sigs = current.map(getParsedLineSignature);
+    const n = current.length;
+
+    // Check block sizes from largest (up to half of section, max 6 lines) down to 1
+    const maxBlock = Math.min(6, Math.floor(n / 2));
+    for (let blockSize = maxBlock; blockSize >= 1; blockSize--) {
+      for (let i = 0; i <= n - blockSize * 2; i++) {
+        let allNonEmpty = true;
+        let allMatch = true;
+        for (let k = 0; k < blockSize; k++) {
+          if (!sigs[i + k]) {
+            allNonEmpty = false;
+            break;
+          }
+          if (sigs[i + k] !== sigs[i + blockSize + k]) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allNonEmpty && allMatch) {
+          // Drop the repeated second copy
+          current.splice(i + blockSize, blockSize);
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+  }
+
+  return current;
+}
+
+/**
+ * Deduplicate repeated sections (Intro, Verse, Chorus, Bridge, etc.) and repeated lyric loops
+ * so both Live Stage View and Single-Page PDF stay crisp, readable, and never waste space.
+ */
+export function deduplicateParsedItems(parsed) {
+  // 1. Group parsed items into sections
+  const sections = [];
+  let currentSec = { header: null, lines: [] };
+
+  for (const item of parsed) {
+    if (item.type === 'section') {
+      if (currentSec.header || currentSec.lines.length > 0) {
+        sections.push(currentSec);
+      }
+      currentSec = { header: item, lines: [] };
+    } else if (item.type === 'line') {
+      currentSec.lines.push(item);
+    }
+  }
+  if (currentSec.header || currentSec.lines.length > 0) {
+    sections.push(currentSec);
+  }
+
+  // 2. Deduplicate lines inside each section, then drop whole sections whose body already appeared
+  const seenSectionBodies = new Set();
+  const output = [];
+
+  for (const sec of sections) {
+    const cleanLines = deduplicateLinesInSection(sec.lines);
+    if (cleanLines.length === 0) continue;
+
+    const bodySig = cleanLines.map(getParsedLineSignature).filter(Boolean).join('\n');
+    if (bodySig && seenSectionBodies.has(bodySig)) {
+      // Exact repeated Intro / Verse / Chorus / Bridge — skip duplicate
+      continue;
+    }
+    if (bodySig) seenSectionBodies.add(bodySig);
+
+    if (output.length > 0) {
+      output.push({ type: 'blank' });
+    }
+    if (sec.header) {
+      output.push(sec.header);
+    }
+    for (const ln of cleanLines) {
+      output.push(ln);
+    }
+  }
+
+  return output;
+}
+
+/**
  * Parse a ChordPro content string into structured sections and lines for rendering.
  * Each line becomes an array of segments: { chord: string | null, lyric: string }
- * Transposition is applied on the fly.
+ * Transposition and automatic duplicate-section deduplication are applied on the fly.
  */
-export function parseChordProForRender(content, semitones = 0, targetKey = 'C') {
+export function parseChordProForRender(content, semitones = 0, targetKey = 'C', options = {}) {
+  const { deduplicate = true } = options;
   const lines = (content || '').replace(/\r\n/g, '\n').split('\n');
   const parsed = [];
 
@@ -265,5 +382,5 @@ export function parseChordProForRender(content, semitones = 0, targetKey = 'C') 
     parsed.push({ type: 'line', segments, hasAnyChord });
   }
 
-  return parsed;
+  return deduplicate ? deduplicateParsedItems(parsed) : parsed;
 }
