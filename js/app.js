@@ -584,7 +584,7 @@ function loadPersonalPrefs() {
       state.ui.lang = ['zh', 'en', 'ta'].includes(savedUi.lang) ? savedUi.lang : 'zh';
       state.ui.fontSize = savedUi.fontSize || 20;
       state.ui.chordColor = savedUi.chordColor === 'cyan' ? 'cyan' : 'yellow';
-      state.ui.themeMode = savedUi.themeMode === 'day' ? 'day' : 'night';
+      state.ui.themeMode = 'night'; // Always enter in Night Stage Mode by default
       state.ui.activeTab = savedUi.activeTab === 'library' ? 'library' : 'setlist';
       state.ui.currentSongId = savedUi.currentSongId || null;
       state.ui.sidebarCollapsedDesktop = Boolean(savedUi.sidebarCollapsedDesktop);
@@ -601,7 +601,6 @@ function saveUiPrefs() {
     lang: state.ui.lang,
     fontSize: state.ui.fontSize,
     chordColor: state.ui.chordColor,
-    themeMode: state.ui.themeMode,
     activeTab: state.ui.activeTab,
     currentSongId: state.ui.currentSongId,
     sidebarCollapsedDesktop: state.ui.sidebarCollapsedDesktop
