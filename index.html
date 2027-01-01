@@ -12,28 +12,65 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=28" />
+  <link rel="stylesheet" href="./styles.css?v=29" />
 </head>
 <body class="chord-yellow">
-  <!-- Cinematic 3D Zoom-Through Login Welcome Overlay (Monochrome Luxury) -->
-  <div id="login-welcome-overlay" class="login-welcome-overlay" hidden aria-live="polite">
-    <div class="login-welcome-ambient"></div>
-    <div class="login-welcome-scene">
-      <div class="welcome-3d-emblem">
-        <div class="emblem-ring emblem-ring-back"></div>
-        <div class="emblem-plate-mid"></div>
-        <div class="emblem-logo-frame">
-          <img src="./logo.png?v=23" alt="KAOG" class="welcome-3d-logo" />
-          <div class="emblem-sheen"></div>
+  <!-- Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + KAOG Logo Centerpiece + Enter Portal -->
+  <div id="login-welcome-overlay" class="realevate-intro" hidden aria-live="polite">
+    <!-- Phase 2 Upward Alabaster-White Curtain Wipe -->
+    <div class="ri-curtain" aria-hidden="true"></div>
+
+    <!-- Top Editorial Navigation Bar (Masked Reveal) -->
+    <div class="ri-topbar">
+      <div class="ri-mask"><span id="welcome-eyebrow" class="ri-top-side">KAOG 加影神召会</span></div>
+      <div class="ri-mask"><span id="welcome-title" class="ri-top-brand">KAOG WORSHIP</span></div>
+      <div class="ri-mask"><span id="welcome-member" class="ri-top-side ri-top-right"></span></div>
+    </div>
+
+    <!-- Giant Continuous Horizontal Marquee Behind Pinned Square KAOG Logo -->
+    <div class="ri-marquee-stage" aria-hidden="true">
+      <div class="ri-marquee-mask">
+        <div class="ri-marquee-track">
+          <span id="welcome-marquee-1" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+          <span id="welcome-marquee-2" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+          <span id="welcome-marquee-3" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+          <span id="welcome-marquee-4" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
         </div>
-        <div class="emblem-ring emblem-ring-front"></div>
       </div>
-      <div class="welcome-text-block">
-        <div id="welcome-eyebrow" class="welcome-eyebrow">欢迎回到</div>
-        <div id="welcome-title" class="welcome-title">KAOG 敬拜团</div>
-        <div class="welcome-hairline"></div>
-        <div id="welcome-member" class="welcome-member"></div>
-        <div id="welcome-sub" class="welcome-sub">以心灵和诚实敬拜</div>
+    </div>
+
+    <!-- Dead-Center Pinned Square (1:1): 4 Random Famous Worship Song Covers -> 5th Final KAOG Logo -->
+    <div class="ri-center-anchor">
+      <div id="ri-stack-box" class="ri-stack-box" title="点击进入">
+        <div class="ri-3d-ring ri-3d-ring-back"></div>
+        <div id="ri-covers-layer" class="ri-covers-layer"></div>
+        <div class="ri-3d-ring ri-3d-ring-front"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Subtitle & Explicit "Enter" CTA (Waits until user clicks Enter!) -->
+    <div class="ri-lower-content">
+      <div class="ri-mask">
+        <p id="welcome-sub" class="ri-subtitle">以心灵和诚实敬拜 · 和弦谱与实时主日歌单</p>
+      </div>
+      <div class="ri-mask ri-cta-wrap">
+        <button type="button" id="btn-welcome-enter" class="ri-enter-btn">
+          <span id="welcome-enter-label">进入敬拜歌库</span>
+          <span class="ri-enter-arrow">→</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Preloader Rolling Odometer Counter (00 -> 100) -->
+    <div class="ri-counter-wrap" aria-hidden="true">
+      <span id="ri-counter-num" class="ri-counter-num">00</span>
+    </div>
+
+    <!-- Editorial Bottom Footer Bar -->
+    <div class="ri-footer">
+      <div class="ri-mask"><span class="ri-footer-copy">KAOG® Worship · 加影神召会</span></div>
+      <div class="ri-mask">
+        <button type="button" id="btn-welcome-replay" class="ri-replay-btn">↺ 重播开场</button>
       </div>
     </div>
   </div>
@@ -894,6 +931,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=28"></script>
+  <script type="module" src="./js/app.js?v=29"></script>
 </body>
 </html>
