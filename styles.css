@@ -122,6 +122,10 @@ body:not(.joint-mode) .joint-only {
   display: none !important;
 }
 
+body.joint-mode .normal-only {
+  display: none !important;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -181,9 +185,13 @@ html, body {
 }
 
 .brand-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #000000;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
 }
 
 .brand-title {
@@ -982,11 +990,14 @@ body.stage-focus .transpose-bar {
 }
 
 .auth-logo {
-  width: 72px;
-  height: 72px;
-  border-radius: 16px;
+  width: 82px;
+  height: 82px;
+  border-radius: 20px;
+  background: #000000;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   margin-bottom: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
 
 .auth-title {
@@ -2021,6 +2032,280 @@ body.day-mode .joint-cue-bar {
 
 body.stage-focus .joint-mode-banner {
   display: none !important;
+}
+
+/* Normal Mode Sunday Calendar & QR Share Strip */
+.normal-calendar-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(56, 189, 248, 0.05);
+}
+
+.calendar-trigger-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.calendar-trigger-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.qr-mini-btn {
+  padding: 7px 10px !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: var(--accent) !important;
+}
+
+/* Interactive Month Calendar Modal */
+.cal-nav-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.cal-month-label {
+  flex: 1;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.cal-weekdays span:first-child {
+  color: var(--chord-color);
+}
+
+.cal-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.cal-day-cell {
+  position: relative;
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-stage);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  padding: 4px 2px;
+  transition: border-color 0.14s, background 0.14s, transform 0.08s;
+}
+
+.cal-day-cell:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.cal-day-cell.other-month {
+  opacity: 0.34;
+}
+
+.cal-day-cell.is-sunday {
+  border-color: rgba(250, 204, 21, 0.32);
+}
+
+.cal-day-cell.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.cal-day-cell.is-selected {
+  background: var(--accent-strong);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.cal-day-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--chord-color);
+}
+
+.cal-day-cell.is-selected .cal-day-dot {
+  background: #ffffff;
+}
+
+.cal-day-summary {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+/* Joint Exit Confirmation Buttons */
+.joint-exit-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Minimalist Cinematic Logo Illumination Intro Overlay (Entering Joint Worship) */
+.joint-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.42s ease-out;
+}
+
+.joint-intro-overlay.fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.joint-intro-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  text-align: center;
+}
+
+.joint-intro-glow {
+  position: absolute;
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.24) 0%, rgba(255, 255, 255, 0.05) 42%, transparent 72%);
+  opacity: 0;
+  transform: scale(0.7);
+  animation: kaogGlowBreath 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.joint-intro-logo {
+  position: relative;
+  width: min(210px, 52vw);
+  height: min(210px, 52vw);
+  object-fit: contain;
+  border-radius: 24px;
+  opacity: 0;
+  transform: scale(0.9);
+  filter: brightness(0.18) contrast(1.08);
+  animation: kaogLogoIlluminate 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.joint-intro-divider {
+  width: 0;
+  height: 1px;
+  margin: 22px 0 16px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: kaogLineExpand 0.9s 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.joint-intro-text {
+  font-size: clamp(18px, 4.2vw, 24px);
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: rgba(248, 250, 252, 0.95);
+  opacity: 0;
+  transform: translateY(8px);
+  animation: kaogTextReveal 0.85s 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes kaogLogoIlluminate {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+    filter: brightness(0.15) contrast(1.1);
+  }
+  55% {
+    opacity: 0.92;
+    transform: scale(1.01);
+    filter: brightness(1.08) drop-shadow(0 0 26px rgba(249, 115, 22, 0.28));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1.02) drop-shadow(0 0 18px rgba(255, 255, 255, 0.14));
+  }
+}
+
+@keyframes kaogGlowBreath {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+}
+
+@keyframes kaogLineExpand {
+  0% {
+    width: 0;
+    opacity: 0;
+  }
+  100% {
+    width: 140px;
+    opacity: 1;
+  }
+}
+
+@keyframes kaogTextReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Responsive: Mobile & Tablet Portrait */
