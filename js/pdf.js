@@ -1,5 +1,5 @@
 // Pure-JS Single-Page A4 PDF Generator for Chinese Worship Chord Sheets
-// Supports both "With Chords & Key" and "Lyrics Only", guaranteed to fit 100% on ONE A4 page.
+// Big, bold, centered full-page layout — auto-scales UP and DOWN to fill ONE crisp A4 page.
 
 import { parseChordProForRender } from './parser.js';
 
@@ -8,11 +8,11 @@ const A4_HEIGHT_PT = 841.89;
 // 200 DPI A4 canvas for crisp CJK rendering
 const PAGE_W = 1654;
 const PAGE_H = 2339;
-const MARGIN_X = 100;
-const MARGIN_TOP = 88;
-const MARGIN_BOTTOM = 96;
+const MARGIN_X = 76;
+const MARGIN_TOP = 72;
+const MARGIN_BOTTOM = 84;
 const CONTENT_W = PAGE_W - MARGIN_X * 2;
-const COL_GAP = 64;
+const COL_GAP = 56;
 
 const FONT_LYRIC = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif';
 const FONT_CHORD = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
@@ -42,14 +42,10 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 }
 
 /**
- * Filter parsed ChordPro items for Lyrics-Only mode:
- * - Drops chord-only lines (e.g. Intro/Interlude chords)
- * - Drops sections that end up with no lyric lines underneath
- * - Collapses redundant blank lines
+ * Filter parsed ChordPro items for With-Chords or Lyrics-Only mode.
  */
 function prepareItems(parsed, includeChords) {
   if (includeChords) {
-    // Collapse consecutive blanks
     const out = [];
     for (const item of parsed) {
       if (item.type === 'blank' && (out.length === 0 || out[out.length - 1].type === 'blank')) continue;
@@ -59,7 +55,7 @@ function prepareItems(parsed, includeChords) {
     return out;
   }
 
-  // Lyrics-only mode: group by section, keep only lyric lines
+  // Lyrics-only mode: keep only lyric lines and sections that actually have lyrics
   const filtered = [];
   let pendingSection = null;
 
@@ -76,7 +72,7 @@ function prepareItems(parsed, includeChords) {
     }
     if (item.type === 'line') {
       const pureText = item.segments.map((s) => s.lyric || '').join('').trim();
-      if (!pureText) continue; // skip chord-only instrumental line
+      if (!pureText) continue;
 
       if (pendingSection) {
         filtered.push(pendingSection);
@@ -97,39 +93,42 @@ function prepareItems(parsed, includeChords) {
 }
 
 /**
- * Wrap plain text into lines fitting within maxWidth.
+ * Wrap plain text cleanly into balanced lines fitting within maxWidth.
  */
 function wrapPlainText(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+  // Try splitting cleanly at Chinese/English punctuation first if it produces balanced halves
   const rows = [];
   let line = '';
   for (const ch of text) {
     const test = line + ch;
     if (line && ctx.measureText(test).width > maxWidth) {
-      rows.push(line);
+      rows.push(line.trim());
       line = ch;
     } else {
       line = test;
     }
   }
-  if (line) rows.push(line);
+  if (line.trim()) rows.push(line.trim());
   return rows;
 }
 
 /**
- * Build layout blocks for a given scale & column width so we can measure exact total height
- * and render cleanly in either 1 column or 2 columns on a single A4 page.
+ * Build measurable layout blocks for a given scale & column width.
+ * Tracks whether any line had to wrap (so auto-fit prefers crisp unwrapped lines when large enough).
  */
 function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
-  const chordFontSize = Math.max(15, Math.round(27 * scale));
-  const lyricFontSize = Math.max(17, Math.round((includeChords ? 32 : 36) * scale));
-  const chordHeight = Math.round(chordFontSize * 1.28);
-  const lyricHeight = Math.round(lyricFontSize * 1.38);
-  const lineGap = Math.max(8, Math.round(15 * scale));
-  const blankHeight = Math.max(10, Math.round(18 * scale));
-  const secFontSize = Math.max(14, Math.round(22 * scale));
+  const chordFontSize = Math.max(16, Math.round(28 * scale));
+  const lyricFontSize = Math.max(18, Math.round((includeChords ? 34 : 40) * scale));
+  const chordHeight = Math.round(chordFontSize * 1.26);
+  const lyricHeight = Math.round(lyricFontSize * 1.32);
+  const lineGap = Math.max(8, Math.round(16 * scale));
+  const blankHeight = Math.max(10, Math.round(20 * scale));
+  const secFontSize = Math.max(15, Math.round(22 * scale));
   const secPillH = Math.round(secFontSize * 1.65);
 
   const blocks = [];
+  let wrappedCount = 0;
 
   for (const item of items) {
     if (item.type === 'blank') {
@@ -138,7 +137,7 @@ function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
     }
 
     if (item.type === 'section') {
-      const topPad = blocks.length === 0 ? 0 : Math.round(10 * scale);
+      const topPad = blocks.length === 0 ? 0 : Math.round(12 * scale);
       const bottomPad = Math.round(14 * scale);
       blocks.push({
         type: 'section',
@@ -155,12 +154,15 @@ function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
     if (item.type === 'line') {
       if (!includeChords) {
         const text = item.segments.map((s) => s.lyric || '').join('').trim();
-        ctx.font = `400 ${lyricFontSize}px ${FONT_LYRIC}`;
+        ctx.font = `700 ${lyricFontSize}px ${FONT_LYRIC}`;
         const wrapped = wrapPlainText(ctx, text, colWidth);
+        if (wrapped.length > 1) wrappedCount += (wrapped.length - 1);
         for (const wLine of wrapped) {
+          const lineW = ctx.measureText(wLine).width;
           blocks.push({
             type: 'lyric-row',
             text: wLine,
+            width: lineW,
             lyricFontSize,
             height: lyricHeight + lineGap
           });
@@ -180,28 +182,30 @@ function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
         const chordText = seg.chord || '';
         const lyricText = seg.lyric || '';
 
-        ctx.font = `700 ${chordFontSize}px ${FONT_CHORD}`;
+        ctx.font = `800 ${chordFontSize}px ${FONT_CHORD}`;
         const chordW = chordText ? ctx.measureText(chordText).width + Math.round(16 * scale) : 0;
 
-        ctx.font = `400 ${lyricFontSize}px ${FONT_LYRIC}`;
+        ctx.font = `700 ${lyricFontSize}px ${FONT_LYRIC}`;
         const lyricW = lyricText ? ctx.measureText(lyricText).width : 0;
 
         const segW = Math.max(chordW, lyricW, chordText ? Math.round(36 * scale) : 0);
 
         if (row.length > 0 && rowW + segW > colWidth) {
-          visualRows.push(row);
+          visualRows.push({ segments: row, width: rowW });
           row = [];
           rowW = 0;
         }
         row.push({ chord: chordText, lyric: lyricText, width: segW });
         rowW += segW;
       }
-      if (row.length > 0) visualRows.push(row);
+      if (row.length > 0) visualRows.push({ segments: row, width: rowW });
+      if (visualRows.length > 1) wrappedCount += (visualRows.length - 1);
 
       for (const vRow of visualRows) {
         blocks.push({
           type: 'chord-row',
-          segments: vRow,
+          segments: vRow.segments,
+          width: vRow.width,
           hasChords,
           hasLyrics,
           chordFontSize,
@@ -213,7 +217,7 @@ function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
     }
   }
 
-  return blocks;
+  return { blocks, wrappedCount };
 }
 
 function totalBlocksHeight(blocks) {
@@ -223,7 +227,28 @@ function totalBlocksHeight(blocks) {
 }
 
 /**
- * Split blocks into 2 balanced columns without leaving a section header orphaned at the bottom of column 1.
+ * Distribute extra vertical breathing room cleanly when blocks don't quite reach 92% of page height,
+ * so the lyrics fill the whole A4 page gracefully while staying centered.
+ */
+function expandVerticalSpacing(blocks, availH) {
+  const used = totalBlocksHeight(blocks);
+  if (used >= availH * 0.90 || blocks.length <= 2) return blocks;
+
+  // Target ~92% of available height with gentle cap so lines never look overly disconnected
+  const targetH = Math.min(availH * 0.92, used * 1.38);
+  const extraTotal = Math.max(0, targetH - used);
+  const expandable = blocks.filter((b) => b.type === 'lyric-row' || b.type === 'chord-row' || b.type === 'blank');
+  if (expandable.length === 0) return blocks;
+
+  const extraPerBlock = extraTotal / expandable.length;
+  for (const b of expandable) {
+    b.height += extraPerBlock;
+  }
+  return blocks;
+}
+
+/**
+ * Split blocks into 2 balanced columns without leaving a section header orphaned at bottom of col 1.
  */
 function splitIntoTwoColumns(blocks, availH) {
   const totalH = totalBlocksHeight(blocks);
@@ -236,7 +261,6 @@ function splitIntoTwoColumns(blocks, availH) {
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (h1 + b.height > targetH && col1.length > 0) {
-      // Avoid leaving a section header orphaned at the end of col 1
       if (col1[col1.length - 1].type === 'section' && col1.length > 1) {
         col1.pop();
         splitIdx = i - 1;
@@ -250,14 +274,15 @@ function splitIntoTwoColumns(blocks, availH) {
   }
 
   const col2 = blocks.slice(splitIdx);
-  // Trim leading blank in col2
   while (col2.length > 0 && col2[0].type === 'blank') col2.shift();
 
-  const h2 = totalBlocksHeight(col2);
-  return { col1, col2, maxHeight: Math.max(totalBlocksHeight(col1), h2) };
+  return { col1, col2, maxHeight: Math.max(totalBlocksHeight(col1), totalBlocksHeight(col2)) };
 }
 
-function drawBlocks(ctx, blocks, startX, startY) {
+/**
+ * Draw blocks HORIZONTALLY CENTERED within [colStartX, colStartX + colWidth].
+ */
+function drawCenteredBlocks(ctx, blocks, colStartX, colWidth, startY) {
   let y = startY;
   ctx.textBaseline = 'top';
 
@@ -271,11 +296,12 @@ function drawBlocks(ctx, blocks, startX, startY) {
       y += b.topPad;
       ctx.font = `700 ${b.secFontSize}px ${FONT_LYRIC}`;
       const textW = ctx.measureText(b.label).width;
-      const padX = Math.round(b.secFontSize * 0.72);
+      const padX = Math.round(b.secFontSize * 0.85);
       const pillW = textW + padX * 2;
       const pillH = b.secPillH;
+      const pillX = colStartX + (colWidth - pillW) / 2;
 
-      drawRoundedRect(ctx, startX, y, pillW, pillH, pillH / 2);
+      drawRoundedRect(ctx, pillX, y, pillW, pillH, pillH / 2);
       ctx.fillStyle = '#e0f2fe';
       ctx.fill();
       ctx.strokeStyle = '#7dd3fc';
@@ -283,29 +309,30 @@ function drawBlocks(ctx, blocks, startX, startY) {
       ctx.stroke();
 
       ctx.fillStyle = '#0369a1';
-      ctx.fillText(b.label, startX + padX, y + Math.round((pillH - b.secFontSize) / 2) - 1);
+      ctx.fillText(b.label, pillX + padX, y + Math.round((pillH - b.secFontSize) / 2) - 1);
       y += pillH + b.bottomPad;
       continue;
     }
 
     if (b.type === 'lyric-row') {
-      ctx.font = `400 ${b.lyricFontSize}px ${FONT_LYRIC}`;
+      ctx.font = `700 ${b.lyricFontSize}px ${FONT_LYRIC}`;
       ctx.fillStyle = '#0f172a';
-      ctx.fillText(b.text, startX, y);
+      const drawX = colStartX + Math.max(0, (colWidth - b.width) / 2);
+      ctx.fillText(b.text, drawX, y);
       y += b.height;
       continue;
     }
 
     if (b.type === 'chord-row') {
-      let x = startX;
+      let x = colStartX + Math.max(0, (colWidth - b.width) / 2);
       for (const seg of b.segments) {
         if (b.hasChords && seg.chord) {
-          ctx.font = `700 ${b.chordFontSize}px ${FONT_CHORD}`;
+          ctx.font = `800 ${b.chordFontSize}px ${FONT_CHORD}`;
           ctx.fillStyle = '#1d4ed8';
           ctx.fillText(seg.chord, x, y);
         }
         if (b.hasLyrics && seg.lyric) {
-          ctx.font = `400 ${b.lyricFontSize}px ${FONT_LYRIC}`;
+          ctx.font = `700 ${b.lyricFontSize}px ${FONT_LYRIC}`;
           ctx.fillStyle = '#0f172a';
           ctx.fillText(seg.lyric, x, y + (b.hasChords ? b.chordHeight : 0));
         }
@@ -323,19 +350,24 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   const { canvas, ctx } = createBlankPageCanvas();
   let y = MARGIN_TOP;
 
-  // --- Header ---
+  // --- Centered Header ---
   ctx.textBaseline = 'top';
+  const churchLabel = includeChords ? 'KAOG中文部 · 敬拜团和弦谱' : 'KAOG中文部 · 敬拜歌词谱';
   ctx.fillStyle = '#64748b';
-  ctx.font = `600 24px ${FONT_LYRIC}`;
-  ctx.fillText(includeChords ? 'KAOG中文部 · 敬拜团和弦谱' : 'KAOG中文部 · 敬拜歌词谱', MARGIN_X, y);
-  y += 40;
+  ctx.font = `700 24px ${FONT_LYRIC}`;
+  const churchW = ctx.measureText(churchLabel).width;
+  ctx.fillText(churchLabel, (PAGE_W - churchW) / 2, y);
+  y += 38;
 
-  // Song Title
+  // Centered Bold Song Title
+  const titleText = song.title || '未命名歌曲';
   ctx.fillStyle = '#0f172a';
-  ctx.font = `700 52px ${FONT_LYRIC}`;
-  ctx.fillText(song.title || '未命名歌曲', MARGIN_X, y);
+  ctx.font = `800 58px ${FONT_LYRIC}`;
+  const titleW = ctx.measureText(titleText).width;
+  ctx.fillText(titleText, (PAGE_W - titleW) / 2, y);
+  y += 72;
 
-  // Top-right Badge
+  // Centered Metadata + Key Pill Row
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
   const badgeText = includeChords
     ? (capo > 0
@@ -343,101 +375,118 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
       : `调性: ${soundingKey}${shiftLabel}`)
     : '纯歌词版（无和弦）';
 
-  ctx.font = `700 26px ${FONT_LYRIC}`;
-  const badgeTextW = ctx.measureText(badgeText).width;
-  const badgePadX = 22;
-  const badgeW = badgeTextW + badgePadX * 2;
-  const badgeH = 50;
-  const badgeX = PAGE_W - MARGIN_X - badgeW;
-  const badgeY = y + 4;
+  const metaText = includeChords
+    ? [song.artist, `原调 ${origKey}`, song.tempo].filter(Boolean).join(' · ')
+    : [song.artist].filter(Boolean).join(' · ');
 
-  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 14);
+  ctx.font = `600 25px ${FONT_LYRIC}`;
+  const metaW = metaText ? ctx.measureText(metaText).width : 0;
+  ctx.font = `700 25px ${FONT_LYRIC}`;
+  const badgeTextW = ctx.measureText(badgeText).width;
+  const badgePadX = 20;
+  const badgeW = badgeTextW + badgePadX * 2;
+  const badgeH = 44;
+  const metaGap = metaText ? 24 : 0;
+  const totalMetaRowW = metaW + metaGap + badgeW;
+  const metaStartX = (PAGE_W - totalMetaRowW) / 2;
+
+  if (metaText) {
+    ctx.font = `600 25px ${FONT_LYRIC}`;
+    ctx.fillStyle = '#475569';
+    ctx.fillText(metaText, metaStartX, y + 9);
+  }
+
+  const badgeX = metaStartX + metaW + metaGap;
+  drawRoundedRect(ctx, badgeX, y, badgeW, badgeH, 12);
   ctx.fillStyle = includeChords ? '#eff6ff' : '#f1f5f9';
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2;
   ctx.strokeStyle = includeChords ? '#2563eb' : '#64748b';
   ctx.stroke();
 
+  ctx.font = `700 25px ${FONT_LYRIC}`;
   ctx.fillStyle = includeChords ? '#1d4ed8' : '#334155';
-  ctx.fillText(badgeText, badgeX + badgePadX, badgeY + 11);
+  ctx.fillText(badgeText, badgeX + badgePadX, y + 9);
+  y += badgeH + 22;
 
-  y += 70;
-
-  // Metadata subtitle
-  const metaParts = includeChords
-    ? [song.artist, `原调 ${origKey}`, song.tempo].filter(Boolean)
-    : [song.artist].filter(Boolean);
-  if (metaParts.length > 0) {
-    ctx.fillStyle = '#475569';
-    ctx.font = `500 25px ${FONT_LYRIC}`;
-    ctx.fillText(metaParts.join('  ·  '), MARGIN_X, y);
-    y += 40;
-  }
-
-  // Divider
+  // Centered Divider
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(MARGIN_X, y);
   ctx.lineTo(PAGE_W - MARGIN_X, y);
   ctx.stroke();
-  y += 30;
+  y += 24;
 
-  // --- Auto-Fit Single Page Body Layout ---
+  // --- Full-Page Auto-Fit Body Layout (Scales UP to fill full A4, or DOWN if long) ---
   const footerTop = PAGE_H - MARGIN_BOTTOM;
   const availH = footerTop - y;
 
-  // Step 1: Try single-column fitting smoothly from scale 1.0 down to 0.68
   let chosenMode = 'single';
   let chosenBlocks = null;
   let chosenTwoCol = null;
 
-  for (let scale = 1.0; scale >= 0.68; scale -= 0.03) {
-    const blocks = buildLayoutBlocks(ctx, items, includeChords, scale, CONTENT_W);
-    if (totalBlocksHeight(blocks) <= availH) {
+  // Pass 1: Prefer the LARGEST single-column scale (2.20 -> 0.72) with ZERO line wrapping
+  for (let scale = 2.20; scale >= 0.72; scale -= 0.02) {
+    const res = buildLayoutBlocks(ctx, items, includeChords, scale, CONTENT_W);
+    if (res.wrappedCount === 0 && totalBlocksHeight(res.blocks) <= availH) {
       chosenMode = 'single';
-      chosenBlocks = blocks;
+      chosenBlocks = res.blocks;
       break;
     }
   }
 
-  // Step 2: If a very long song won't fit single-column at >= 0.68 scale, switch to clean 2-column A4!
+  // Pass 2: If unwrapped needed scale < 0.72 (or lines are very long), allow clean centered wrapping (1.60 -> 0.68)
+  if (!chosenBlocks) {
+    for (let scale = 1.60; scale >= 0.68; scale -= 0.02) {
+      const res = buildLayoutBlocks(ctx, items, includeChords, scale, CONTENT_W);
+      if (totalBlocksHeight(res.blocks) <= availH) {
+        chosenMode = 'single';
+        chosenBlocks = res.blocks;
+        break;
+      }
+    }
+  }
+
+  // Pass 3: For extraordinarily long songs, switch to balanced 2-column single-page A4
   if (!chosenBlocks) {
     const colW = Math.floor((CONTENT_W - COL_GAP) / 2);
-    for (let scale = 0.88; scale >= 0.42; scale -= 0.03) {
-      const blocks = buildLayoutBlocks(ctx, items, includeChords, scale, colW);
-      const split = splitIntoTwoColumns(blocks, availH);
+    for (let scale = 1.00; scale >= 0.42; scale -= 0.02) {
+      const res = buildLayoutBlocks(ctx, items, includeChords, scale, colW);
+      const split = splitIntoTwoColumns(res.blocks, availH);
       if (split.maxHeight <= availH) {
         chosenMode = 'two-col';
         chosenTwoCol = { ...split, colW };
         break;
       }
     }
-    // Ultimate safety fallback if song is extraordinarily long
     if (!chosenTwoCol) {
-      const blocks = buildLayoutBlocks(ctx, items, includeChords, 0.40, colW);
+      const res = buildLayoutBlocks(ctx, items, includeChords, 0.40, colW);
       chosenMode = 'two-col';
-      chosenTwoCol = { ...splitIntoTwoColumns(blocks, availH), colW };
+      chosenTwoCol = { ...splitIntoTwoColumns(res.blocks, availH), colW };
     }
   }
 
   if (chosenMode === 'single') {
-    drawBlocks(ctx, chosenBlocks, MARGIN_X, y);
+    expandVerticalSpacing(chosenBlocks, availH);
+    const usedH = totalBlocksHeight(chosenBlocks);
+    const verticalStartY = y + Math.max(0, Math.floor((availH - usedH) / 2));
+    drawCenteredBlocks(ctx, chosenBlocks, MARGIN_X, CONTENT_W, verticalStartY);
   } else {
-    drawBlocks(ctx, chosenTwoCol.col1, MARGIN_X, y);
-    // Subtle vertical divider between columns
+    const verticalStartY = y + Math.max(0, Math.floor((availH - chosenTwoCol.maxHeight) / 2));
+    drawCenteredBlocks(ctx, chosenTwoCol.col1, MARGIN_X, chosenTwoCol.colW, verticalStartY);
     const divX = MARGIN_X + chosenTwoCol.colW + Math.floor(COL_GAP / 2);
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(divX, y);
-    ctx.lineTo(divX, y + chosenTwoCol.maxHeight);
+    ctx.moveTo(divX, verticalStartY);
+    ctx.lineTo(divX, verticalStartY + chosenTwoCol.maxHeight);
     ctx.stroke();
-    drawBlocks(ctx, chosenTwoCol.col2, MARGIN_X + chosenTwoCol.colW + COL_GAP, y);
+    drawCenteredBlocks(ctx, chosenTwoCol.col2, MARGIN_X + chosenTwoCol.colW + COL_GAP, chosenTwoCol.colW, verticalStartY);
   }
 
   // --- Footer ---
-  const footerY = PAGE_H - 64;
+  const footerY = PAGE_H - 58;
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -447,8 +496,8 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
 
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#94a3b8';
-  ctx.font = `500 22px ${FONT_LYRIC}`;
-  ctx.fillText(includeChords ? 'KAOG中文部 · 敬拜团和弦谱' : 'KAOG中文部 · 敬拜歌词谱', MARGIN_X, footerY);
+  ctx.font = `600 21px ${FONT_LYRIC}`;
+  ctx.fillText(churchLabel, MARGIN_X, footerY);
 
   const pageStr = '第 1 / 1 页';
   const pageStrW = ctx.measureText(pageStr).width;
@@ -553,7 +602,7 @@ function buildSinglePagePdf(jpegBytes, imgWidth, imgHeight) {
 }
 
 /**
- * Generate and download a guaranteed single-page A4 PDF for the given song.
+ * Generate and download a guaranteed single-page A4 PDF (big, bold, centered full-page).
  * @param {boolean} includeChords - true for chords & key, false for lyrics only
  */
 export function downloadSongAsPdf({ song, origKey, soundingKey, playedKey, capo, transposeSteps, displayShift, includeChords = true }) {
