@@ -21,21 +21,19 @@
     <div class="auth-card auth-loading-card">
       <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo" />
       <div class="auth-title">KAOG中文部</div>
-      <div class="auth-sub">正在验证 Google 登录状态...</div>
+      <div class="auth-sub">Loading...</div>
     </div>
   </div>
 
-  <!-- Mandatory Google Login / Sign Up Gate (Bilingual: Chinese Primary + English) -->
+  <!-- Mandatory Google Login / Sign Up Gate -->
   <div id="auth-gate" class="auth-gate" hidden>
     <div class="auth-card">
       <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo" />
       <h1 class="auth-title">KAOG中文部</h1>
       <div class="auth-sub">敬拜团和弦谱 · Worship Chord Sheets</div>
       <p class="auth-desc">
-        请使用您的 <strong>Google 账号</strong> 登录或注册后使用。<br/>
-        <span class="bilingual-en">Please sign in with your Google account to continue.</span><br/>
-        登录后即可看谱、一键转调、选 Capo 与下载单页 PDF；<br/>
-        如需编辑歌曲，可向管理员申请审批。
+        请使用您的 <strong>Google 账号</strong> 登录或注册。<br/>
+        <span class="bilingual-en">Sign in with your Google account to continue.</span>
       </p>
       <button type="button" id="btn-google-login" class="btn-google">
         <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -44,60 +42,83 @@
           <path fill="#FBBC05" d="M5.25 14.27A7.2 7.2 0 0 1 4.87 12c0-.79.14-1.56.38-2.27V6.64H1.25a12 12 0 0 0 0 10.72l4-3.09z"/>
           <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.25 6.64l4 3.09C6.2 6.88 8.86 4.76 12 4.76z"/>
         </svg>
-        <span>使用 Google 账号登录 / Sign in with Google</span>
+        <span>Google 登录 / Sign in with Google</span>
       </button>
       <div id="auth-error" class="auth-error" hidden></div>
       <div class="auth-watermark">KAOG 加影神召会 · Kajang Assembly of God</div>
     </div>
   </div>
 
-  <!-- Mandatory Bilingual Profile Onboarding Gate (Name + Section) -->
+  <!-- Post-Login Language Choice Gate (Once chosen, app displays ONLY that language!) -->
+  <div id="lang-gate" class="auth-gate" hidden>
+    <div class="auth-card">
+      <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo auth-logo-sm" />
+      <h1 class="auth-title">选择语言 / Choose Language</h1>
+      <div class="auth-sub">选择后界面将只显示您选择的语言</div>
+      <div class="lang-choice-grid">
+        <button type="button" id="btn-choose-zh" class="lang-choice-card">
+          <div class="lang-choice-main">中文</div>
+          <div class="lang-choice-sub">简体中文界面</div>
+        </button>
+        <button type="button" id="btn-choose-en" class="lang-choice-card">
+          <div class="lang-choice-main">English</div>
+          <div class="lang-choice-sub">English Interface</div>
+        </button>
+      </div>
+      <div class="auth-watermark">KAOG 加影神召会</div>
+    </div>
+  </div>
+
+  <!-- Mandatory Profile Onboarding / Self-Edit Gate (Renders strictly in chosen single language) -->
   <div id="profile-gate" class="auth-gate" hidden>
     <div class="auth-card profile-card">
       <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo auth-logo-sm" />
-      <h1 class="auth-title">完善个人资料</h1>
-      <div class="auth-sub">Complete Your Profile · 填完后即可进入歌库</div>
+      <h1 id="profile-gate-title" class="auth-title">完善个人资料</h1>
+      <div id="profile-gate-sub" class="auth-sub">请填写以下信息后即可进入歌库</div>
 
       <form id="profile-form" class="profile-form">
         <div class="form-field">
-          <label for="input-profile-name">名字（Name）*</label>
-          <input id="input-profile-name" type="text" required maxlength="100" placeholder="请输入您的名字 / Enter your name" />
+          <label id="label-profile-name" for="input-profile-name">名字 *</label>
+          <input id="input-profile-name" type="text" required maxlength="100" placeholder="请输入您的名字" />
         </div>
 
         <div class="form-field">
-          <label>部门（Section）*</label>
-          <div class="section-choices" role="radiogroup" aria-label="部门 Section">
+          <label id="label-profile-section">部门 *</label>
+          <div class="section-choices" role="radiogroup">
             <label class="section-choice">
               <input type="radio" name="profileSection" value="Chinese" required />
-              <span>中文部 <em>Chinese</em></span>
+              <span id="sec-opt-chinese">中文部</span>
             </label>
             <label class="section-choice">
               <input type="radio" name="profileSection" value="English" required />
-              <span>英文部 <em>English</em></span>
+              <span id="sec-opt-english">英文部</span>
             </label>
             <label class="section-choice">
               <input type="radio" name="profileSection" value="Tamil" required />
-              <span>淡米尔部 <em>Tamil</em></span>
+              <span id="sec-opt-tamil">淡米尔部</span>
             </label>
             <label class="section-choice">
               <input type="radio" name="profileSection" value="Others" required />
-              <span>其他 <em>Others</em></span>
+              <span id="sec-opt-others">其他</span>
             </label>
           </div>
         </div>
 
         <div id="other-section-wrap" class="form-field" hidden>
-          <label for="input-other-section">请填写来自哪一个教会 / 部门（Please specify where you are from）*</label>
-          <input id="input-other-section" type="text" maxlength="100" placeholder="例如：XX 教会 / 青年团契 / Guest" />
+          <label id="label-other-section" for="input-other-section">请填写来自哪一个教会 / 部门 *</label>
+          <input id="input-other-section" type="text" maxlength="100" placeholder="例如：XX 教会 / 青年团契" />
         </div>
 
         <div id="profile-error" class="auth-error" hidden></div>
 
         <button type="submit" id="btn-save-profile" class="btn btn-primary btn-full btn-lg">
-          完成并进入歌库 / Save & Continue
+          完成并进入歌库
+        </button>
+        <button type="button" id="btn-profile-cancel" class="btn btn-ghost btn-full" hidden>
+          取消返回
         </button>
         <button type="button" id="btn-profile-logout" class="btn-link" style="margin-top:4px;">
-          切换 Google 账号 / Switch Account
+          切换 Google 账号
         </button>
       </form>
       <div class="auth-watermark">KAOG 加影神召会</div>
@@ -108,14 +129,12 @@
   <div id="kicked-gate" class="auth-gate" hidden>
     <div class="auth-card">
       <div style="font-size:48px;margin-bottom:10px;">🚫</div>
-      <h1 class="auth-title">账号已被停用</h1>
-      <div class="auth-sub">Account Removed by Administrator</div>
-      <p class="auth-desc">
-        您的账号已被管理员移出 <strong>KAOG中文部和弦谱</strong>，目前无法访问歌库。<br/>
-        <span class="bilingual-en">Your account has been removed by the admin. Please contact the church worship leader if this is a mistake.</span>
+      <h1 id="kicked-title" class="auth-title">账号已被停用</h1>
+      <p id="kicked-desc" class="auth-desc">
+        您的账号已被管理员移出 <strong>KAOG中文部和弦谱</strong>，目前无法访问歌库。如有疑问请联系敬拜团管理员。
       </p>
       <button type="button" id="btn-kicked-logout" class="btn btn-danger btn-full btn-lg">
-        退出登录 / Sign Out
+        退出登录
       </button>
       <div class="auth-watermark">KAOG 加影神召会</div>
     </div>
@@ -132,7 +151,7 @@
           <img src="./icon.svg" alt="" class="brand-icon" />
           <div>
             <div class="brand-title">KAOG中文部</div>
-            <div class="brand-sub">敬拜团和弦谱 · WorshipChord</div>
+            <div id="brand-sub" class="brand-sub">敬拜团和弦谱 · WorshipChord</div>
           </div>
         </div>
         <button id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="关闭侧边栏">✕</button>
@@ -140,10 +159,10 @@
 
       <div class="sidebar-tabs" role="tablist">
         <button id="tab-setlist" class="tab-btn active" role="tab" aria-selected="true">
-          本周歌单 <span id="setlist-count" class="badge-count">0</span>
+          <span id="tab-setlist-label">本周歌单</span> <span id="setlist-count" class="badge-count">0</span>
         </button>
         <button id="tab-library" class="tab-btn" role="tab" aria-selected="false">
-          全部歌库 <span id="library-count" class="badge-count">0</span>
+          <span id="tab-library-label">全部歌库</span> <span id="library-count" class="badge-count">0</span>
         </button>
       </div>
 
@@ -151,7 +170,11 @@
         <div class="search-wrap" id="search-wrap">
           <input id="song-search" type="search" placeholder="搜索歌名、作者或调性..." aria-label="搜索歌曲" />
         </div>
-        <button id="btn-new-song" class="btn btn-primary btn-full">+ 新增歌曲 / 智能导入</button>
+        <div id="setlist-tools" class="setlist-tools">
+          <button type="button" id="btn-setlist-sort-mode" class="mini-btn" title="切换本周歌单排序方式">↕ 流程排序</button>
+          <button type="button" id="btn-bundle-pdf" class="mini-btn" title="将本周歌单全部歌曲打包为一份 PDF">📦 歌单打包 PDF</button>
+        </div>
+        <button id="btn-new-song" class="btn btn-primary btn-full">+ 新增歌曲 / YouTube导入</button>
       </div>
 
       <div id="sidebar-list" class="sidebar-list"></div>
@@ -164,12 +187,13 @@
               <div id="user-name" class="user-name">未登录</div>
               <div id="user-role-badge" class="user-role-badge">浏览成员</div>
             </div>
+            <button id="btn-edit-profile" class="mini-btn" title="修改个人名字与部门">✏️</button>
             <button id="btn-logout" class="mini-btn danger" title="退出当前 Google 账号">退出</button>
           </div>
           <div class="user-profile-actions">
             <button id="btn-request-edit-sidebar" class="btn btn-accent btn-full" hidden>🔑 申请编辑权限</button>
             <button id="btn-open-admin-sidebar" class="btn btn-primary btn-full" hidden>
-              🛡 审批管理 <span id="admin-pending-badge-sidebar" class="pending-dot" hidden>0</span>
+              <span id="admin-manage-label">🛡 审批管理</span> <span id="admin-pending-badge-sidebar" class="pending-dot" hidden>0</span>
             </button>
           </div>
         </div>
@@ -182,11 +206,17 @@
       <!-- Top Header Bar -->
       <header class="stage-header">
         <div class="header-left">
-          <button id="btn-open-sidebar" class="icon-btn" aria-label="打开歌单与歌库" title="歌单 / 歌库">
+          <button id="btn-open-sidebar" class="icon-btn" aria-label="切换歌单侧边栏" title="展开 / 收起侧边栏">
             <span class="hamburger">☰</span>
           </button>
           <div class="song-heading">
-            <h1 id="song-title" class="song-title">请选择歌曲</h1>
+            <div class="song-title-row">
+              <h1 id="song-title" class="song-title">请选择歌曲</h1>
+              <button type="button" id="btn-bpm-flash" class="bpm-pill" title="点击开启静默视觉节拍提示灯" hidden>
+                <span class="bpm-dot"></span>
+                <span id="bpm-text">72 BPM</span>
+              </button>
+            </div>
             <div id="song-meta" class="song-meta"></div>
           </div>
         </div>
@@ -197,14 +227,20 @@
             <span id="font-size-label" class="font-label">20</span>
             <button id="btn-font-up" class="btn btn-ghost" aria-label="放大字体">A+</button>
           </div>
+          <button id="btn-wake-lock" class="btn btn-ghost" title="台上防熄屏常亮（Wake Lock）">🔆 常亮</button>
+          <div class="control-group" title="自动缓慢滚屏">
+            <button id="btn-auto-scroll" class="btn btn-ghost">⏬ 滚屏</button>
+            <button id="btn-scroll-speed" class="btn btn-ghost" hidden>1x</button>
+          </div>
           <button id="btn-theme-mode" class="btn btn-ghost" title="切换日间 / 夜间模式">☀ 日间</button>
           <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色">和弦色</button>
-          <button id="btn-download-pdf" class="btn btn-ghost" title="一键下载当前歌曲为 PDF">📄 下载PDF</button>
-          <button id="btn-open-admin" class="btn btn-ghost" title="管理员编辑权限审批" hidden>
-            🛡 审批 <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
+          <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF">📄 下载PDF</button>
+          <button id="btn-lang-toggle" class="btn btn-ghost" title="切换界面语言">EN</button>
+          <button id="btn-open-admin" class="btn btn-ghost" title="管理员后台" hidden>
+            <span id="admin-header-label">🛡 后台</span> <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
           </button>
           <button id="btn-edit-current" class="btn btn-ghost" title="编辑当前歌曲">编辑</button>
-          <button id="btn-stage-focus" class="btn btn-ghost" title="舞台专注模式（隐藏控制栏）">专注</button>
+          <button id="btn-stage-focus" class="btn btn-ghost" title="舞台专注模式">专注</button>
         </div>
       </header>
 
@@ -217,35 +253,37 @@
             <button id="btn-transpose-down" class="btn btn-step" title="降半音">-1 半音</button>
             <button id="btn-transpose-up" class="btn btn-step" title="升半音">+1 半音</button>
             <button id="btn-transpose-reset" class="btn btn-reset">恢复原调</button>
+            <button id="btn-broadcast-key" class="btn btn-accent" title="将当前调性广播同步给全团作为本周主日定调" hidden>📢 设为主日定调</button>
           </div>
 
           <div class="capo-controls">
-            <label for="capo-select" class="capo-label">变调夹 Capo</label>
+            <label id="label-capo" for="capo-select" class="capo-label">变调夹 Capo</label>
             <select id="capo-select" class="capo-select" aria-label="选择变调夹品位">
               <option value="0">0 (无)</option>
-              <option value="1">1 品</option>
-              <option value="2">2 品</option>
-              <option value="3">3 品</option>
-              <option value="4">4 品</option>
-              <option value="5">5 品</option>
-              <option value="6">6 品</option>
-              <option value="7">7 品</option>
-              <option value="8">8 品</option>
-              <option value="9">9 品</option>
-              <option value="10">10 品</option>
-              <option value="11">11 品</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8">8</option>
+              <option value="9">9</option>
+              <option value="10">10</option>
+              <option value="11">11</option>
             </select>
             <div id="key-status-badge" class="key-status-badge"></div>
           </div>
         </div>
       </section>
 
-      <!-- Floating Exit Focus Button (shown only in Focus Mode) -->
+      <!-- Floating Exit Focus Button -->
       <button id="btn-exit-focus" class="exit-focus-btn" hidden>退出专注模式</button>
 
       <!-- Chord Sheet Viewport -->
       <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
         <div id="chord-sheet" class="chord-sheet"></div>
+        <div id="sheet-attribution" class="sheet-attribution" hidden></div>
       </section>
 
       <!-- Bottom Setlist Quick Navigation -->
@@ -278,7 +316,6 @@
             <button type="button" id="btn-youtube-import" class="btn btn-primary">✨ 自动识别并导入</button>
           </div>
           <div id="youtube-import-status" class="yt-status" hidden></div>
-          <!-- Optional Version Switcher (if multiple online matches found) -->
           <div id="youtube-verify-box" class="yt-verify-box" hidden>
             <div class="yt-verify-header">
               <strong id="yt-verify-title">已自动导入最佳版本（可切换其他联网版本）：</strong>
@@ -289,7 +326,7 @@
 
         <div class="form-row">
           <div class="form-field">
-            <label for="input-title">歌名 *</label>
+            <label for="input-title">歌名 *（中文歌保存时自动匹配英文括号名）</label>
             <input id="input-title" type="text" required placeholder="例如：恩典之路" />
           </div>
           <div class="form-field">
@@ -320,8 +357,8 @@
             </select>
           </div>
           <div class="form-field">
-            <label for="input-tempo">速度 / 拍号（可选）</label>
-            <input id="input-tempo" type="text" placeholder="例如：72 BPM · 4/4" />
+            <label for="input-tempo">速度 / 拍号（可选，用于 BPM 节拍灯）</label>
+            <input id="input-tempo" type="text" placeholder="例如：72 BPM" />
           </div>
         </div>
 
@@ -336,9 +373,7 @@
             <textarea id="input-twoline" rows="6" placeholder="示例：
 [Verse]
 G        D/F#    Em        Bm
-你是我的 主，    引我走正  义路
-C        G/B     Am7       D
-高山或低 谷，    都是你在保 护"></textarea>
+你是我的 主，    引我走正  义路"></textarea>
             <div class="smart-actions">
               <button type="button" id="btn-convert-twoline" class="btn btn-accent">⚡ 智能转换并填入下方谱面</button>
             </div>
@@ -354,13 +389,13 @@ C        G/B     Am7       D
 
         <div class="modal-footer">
           <button type="button" id="btn-cancel-modal" class="btn btn-ghost">取消</button>
-          <button type="submit" class="btn btn-primary">保存歌曲</button>
+          <button type="submit" id="btn-save-song" class="btn btn-primary">保存歌曲</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- PDF Export Choice Modal -->
+  <!-- PDF Export Choice Modal (Single Song + Full Weekly Setlist Bundle) -->
   <div id="pdf-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
     <div class="modal-card modal-compact">
       <div class="modal-header">
@@ -368,22 +403,30 @@ C        G/B     Am7       D
         <button id="btn-close-pdf-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
       </div>
       <div class="modal-body">
-        <p id="pdf-modal-desc" class="pdf-modal-desc">请选择要导出的版本（所有内容自动排版在一页 A4 内）：</p>
+        <p id="pdf-modal-desc" class="pdf-modal-desc"></p>
         <div class="pdf-option-list">
           <button type="button" id="btn-pdf-with-key" class="pdf-option-card">
             <div class="pdf-opt-icon">🎸</div>
             <div class="pdf-opt-text">
-              <div class="pdf-opt-title">含和弦与调性版（With Key）</div>
-              <div id="pdf-opt-key-sub" class="pdf-opt-sub">包含当前调性、变调夹提示与全部和弦 · 单页 A4</div>
+              <div id="pdf-opt-key-title" class="pdf-opt-title">含和弦与调性版（With Key）</div>
+              <div id="pdf-opt-key-sub" class="pdf-opt-sub"></div>
             </div>
           </button>
           <button type="button" id="btn-pdf-lyrics-only" class="pdf-option-card">
             <div class="pdf-opt-icon">🎤</div>
             <div class="pdf-opt-text">
-              <div class="pdf-opt-title">纯歌词版（Lyrics Only）</div>
-              <div class="pdf-opt-sub">不显示和弦与调性，仅保留清晰段落与歌词 · 单页 A4</div>
+              <div id="pdf-opt-lyrics-title" class="pdf-opt-title">纯歌词版（Lyrics Only）</div>
+              <div id="pdf-opt-lyrics-sub" class="pdf-opt-sub"></div>
             </div>
           </button>
+        </div>
+
+        <div id="pdf-bundle-section" class="pdf-bundle-section">
+          <div id="pdf-bundle-hint" class="pdf-bundle-hint">或打包导出整份本周歌单（每首歌独立 1 页 A4）：</div>
+          <div class="pdf-bundle-row">
+            <button type="button" id="btn-pdf-bundle-key" class="btn btn-accent">📦 歌单全套（含和弦）</button>
+            <button type="button" id="btn-pdf-bundle-lyrics" class="btn btn-ghost" style="border-color:var(--border);">📦 歌单全套（纯歌词）</button>
+          </div>
         </div>
       </div>
     </div>
@@ -397,9 +440,7 @@ C        G/B     Am7       D
         <button id="btn-close-req-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
       </div>
       <div class="modal-body">
-        <p id="req-status-box" class="req-status-box">
-          您目前为<strong>浏览成员</strong>（可自由看谱、转调、选 Capo 和下载单页 PDF）。如需新增、编辑或删除教会歌曲，请提交申请，管理员将在 <strong>Gmail</strong> 中审核批准。
-        </p>
+        <p id="req-status-box" class="req-status-box"></p>
         <form id="req-edit-form" class="req-form">
           <div class="form-field">
             <label for="input-req-reason">备注（例如：主领 / 司琴 / 吉他手）</label>
@@ -419,7 +460,7 @@ C        G/B     Am7       D
     </div>
   </div>
 
-  <!-- Admin Center Modal (sohminruii@gmail.com only): Approvals, Members + Kick, PDF Logs -->
+  <!-- Admin Center Modal (4 Tabs: Approvals, Members + CSV, PDF Logs + CSV, Trash Recovery) -->
   <div id="admin-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
     <div class="modal-card modal-wide">
       <div class="modal-header">
@@ -427,7 +468,7 @@ C        G/B     Am7       D
         <button id="btn-close-admin-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
       </div>
 
-      <div class="admin-tabs" role="tablist">
+      <div class="admin-tabs admin-tabs-4" role="tablist">
         <button type="button" id="admin-tab-approvals" class="tab-btn active" role="tab">
           🛡 权限审批 <span id="admin-tab-pending-count" class="badge-count">0</span>
         </button>
@@ -437,11 +478,18 @@ C        G/B     Am7       D
         <button type="button" id="admin-tab-pdfs" class="tab-btn" role="tab">
           📄 PDF记录 <span id="admin-tab-pdfs-count" class="badge-count">0</span>
         </button>
+        <button type="button" id="admin-tab-trash" class="tab-btn" role="tab">
+          🗑 回收站 <span id="admin-tab-trash-count" class="badge-count">0</span>
+        </button>
       </div>
 
       <div class="modal-body">
-        <!-- Tab 1: Edit Permission Approvals -->
+        <!-- Tab 1: Approvals + Test Gmail -->
         <div id="admin-panel-approvals" class="admin-panel">
+          <div class="admin-inline-bar">
+            <span style="font-size:12px;color:var(--text-secondary);">首次启用 Gmail 审批通知前，可先测试发信激活：</span>
+            <button type="button" id="btn-admin-test-email" class="mini-btn">📧 测试发送审批邮件</button>
+          </div>
           <div class="admin-section">
             <h3 class="admin-sec-title">待审批申请（Pending）</h3>
             <div id="admin-pending-list" class="admin-list"></div>
@@ -452,22 +500,36 @@ C        G/B     Am7       D
           </div>
         </div>
 
-        <!-- Tab 2: Unique Member Directory + Visit Counts + Search + Kick -->
+        <!-- Tab 2: Unique Member Directory + Search + Kick + CSV -->
         <div id="admin-panel-users" class="admin-panel" hidden>
           <div class="admin-toolbar">
-            <input id="admin-user-search" type="search" class="admin-search-input" placeholder="🔍 搜索名字 / 邮箱 / 部门（Search by name, email, section）..." />
+            <div class="admin-search-row">
+              <input id="admin-user-search" type="search" class="admin-search-input" placeholder="🔍 搜索名字 / 邮箱 / 部门..." />
+              <button type="button" id="btn-export-users-csv" class="btn btn-accent">📥 导出 Excel</button>
+            </div>
             <div id="admin-users-summary" class="admin-summary"></div>
           </div>
           <div id="admin-users-list" class="admin-list"></div>
         </div>
 
-        <!-- Tab 3: PDF Download Audit Log -->
+        <!-- Tab 3: Bounded Latest-100 PDF Download Audit Log + CSV -->
         <div id="admin-panel-pdfs" class="admin-panel" hidden>
           <div class="admin-toolbar">
-            <input id="admin-pdf-search" type="search" class="admin-search-input" placeholder="🔍 搜索下载者名字或歌名（Search user or song）..." />
+            <div class="admin-search-row">
+              <input id="admin-pdf-search" type="search" class="admin-search-input" placeholder="🔍 搜索下载者名字或歌名..." />
+              <button type="button" id="btn-export-pdfs-csv" class="btn btn-accent">📥 导出 Excel</button>
+            </div>
             <div id="admin-pdfs-summary" class="admin-summary"></div>
           </div>
           <div id="admin-pdfs-list" class="admin-list"></div>
+        </div>
+
+        <!-- Tab 4: Soft-Deleted Songs Trash / Recovery -->
+        <div id="admin-panel-trash" class="admin-panel" hidden>
+          <p class="pdf-modal-desc" style="margin-bottom:10px;">
+            同工删除的歌曲会先安全移入此处，仅最高管理员可一键恢复或彻底清空。
+          </p>
+          <div id="admin-trash-list" class="admin-list"></div>
         </div>
       </div>
     </div>
