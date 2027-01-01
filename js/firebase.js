@@ -244,10 +244,16 @@ export async function saveSongToCloud(song, userLabel) {
 
 /**
  * Soft-delete a song into Trash (recoverable by Admin!).
+ * Works seamlessly for BOTH cloud-created songs and built-in Chinese catalog songs!
  */
 export async function softDeleteSongInCloud(song, userLabel) {
+  const ref = doc(db, 'songs', song.id);
+  const existing = await getDoc(ref);
+  if (!existing.exists()) {
+    await saveSongToCloud(song, userLabel);
+  }
   const now = Date.now();
-  await updateDoc(doc(db, 'songs', song.id), {
+  await updateDoc(ref, {
     deleted: true,
     deletedAt: now,
     deletedBy: String(userLabel || 'editor').slice(0, 150),
