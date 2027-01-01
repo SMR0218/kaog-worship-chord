@@ -9,7 +9,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf } from './pdf.js';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { recognizeAndImportFromYouTube } from './youtube.js';
+import { lookupYouTubeSongWithVerification } from './youtube.js';
 import {
   ADMIN_EMAIL,
   isAdminUser,
@@ -62,6 +62,7 @@ const state = {
   allUsers: [],
   allPdfDownloads: [],
   pendingReviewTarget: null,
+  youtubeVerifySession: null, // { chordSearchUrl, candidates, selectedIndex }
 
   adminActiveTab: 'approvals', // 'approvals' | 'users' | 'pdfs'
   adminUserSearch: '',
@@ -167,6 +168,12 @@ const el = {
   inputYoutubeUrl: document.getElementById('input-youtube-url'),
   btnYoutubeImport: document.getElementById('btn-youtube-import'),
   youtubeImportStatus: document.getElementById('youtube-import-status'),
+  youtubeVerifyBox: document.getElementById('youtube-verify-box'),
+  ytVerifyTitle: document.getElementById('yt-verify-title'),
+  ytVerifyTabs: document.getElementById('yt-verify-tabs'),
+  ytVerifyPreview: document.getElementById('yt-verify-preview'),
+  btnYtCancelVerify: document.getElementById('btn-yt-cancel-verify'),
+  btnYtConfirmImport: document.getElementById('btn-yt-confirm-import'),
   inputTitle: document.getElementById('input-title'),
   inputArtist: document.getElementById('input-artist'),
   inputKey: document.getElementById('input-key'),
@@ -914,6 +921,8 @@ function openSongModal(song = null) {
   el.inputYoutubeUrl.value = '';
   el.youtubeImportStatus.hidden = true;
   el.youtubeImportStatus.innerHTML = '';
+  el.youtubeVerifyBox.hidden = true;
+  state.youtubeVerifySession = null;
 
   if (song) {
     el.modalTitle.textContent = `编辑歌曲：${song.title}`;
@@ -1496,7 +1505,36 @@ function bindEvents() {
     if (song) openSongModal(song);
   });
 
-  // YouTube Smart Auto-Import Button
+  function renderYoutubeVerifyBox() {
+    const sess = state.youtubeVerifySession;
+    if (!sess || !sess.candidates || sess.candidates.length === 0) {
+      el.youtubeVerifyBox.hidden = true;
+      return;
+    }
+    el.youtubeVerifyBox.hidden = false;
+    const active = sess.candidates[sess.selectedIndex] || sess.candidates[0];
+    el.ytVerifyTitle.textContent = `找到 ${sess.candidates.length} 个联网匹配版本，请核对歌词无误后再确认导入（${active.badge}）：`;
+
+    el.ytVerifyTabs.innerHTML = '';
+    sess.candidates.forEach((cand, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `yt-cand-btn${idx === sess.selectedIndex ? ' active' : ''}`;
+      b.textContent = `${idx + 1}. ${cand.title}${cand.artist ? ' · ' + cand.artist : ''}`;
+      b.addEventListener('click', () => {
+        sess.selectedIndex = idx;
+        renderYoutubeVerifyBox();
+      });
+      el.ytVerifyTabs.appendChild(b);
+    });
+
+    el.ytVerifyPreview.textContent =
+      `【歌名】${active.title}   【歌手】${active.artist || '未知'}   【调性】${active.originalKey}\n` +
+      `────────────────────────\n` +
+      `${active.previewText}`;
+  }
+
+  // YouTube Smart Recognition: Search online & verify lyrics BEFORE importing; auto-import only if not found online
   el.btnYoutubeImport.addEventListener('click', async () => {
     const url = el.inputYoutubeUrl.value.trim();
     if (!url) {
@@ -1505,42 +1543,80 @@ function bindEvents() {
       return;
     }
     el.btnYoutubeImport.disabled = true;
-    el.btnYoutubeImport.textContent = '正在识曲与联网找歌词...';
+    el.btnYoutubeImport.textContent = '正在识曲并联网核对歌词...';
     el.youtubeImportStatus.hidden = false;
-    el.youtubeImportStatus.textContent = '⏳ 正在识别 YouTube 视频信息并自动联网检索歌词与和弦...';
+    el.youtubeVerifyBox.hidden = true;
+    state.youtubeVerifySession = null;
+    el.youtubeImportStatus.textContent = '⏳ 正在识别 YouTube 歌名，并先上网检索相关歌词以供核对...';
 
     try {
       const preferredKey = el.inputKey.value || 'G';
-      const result = await recognizeAndImportFromYouTube(url, preferredKey);
+      const result = await lookupYouTubeSongWithVerification(url, preferredKey);
+      const searchLinkHtml = `<a href="${escapeHtml(result.chordSearchUrl)}" target="_blank" rel="noopener noreferrer">🔍 查看网上原版歌词与和弦</a>`;
 
-      if (result.title) el.inputTitle.value = result.title;
-      if (result.artist) el.inputArtist.value = result.artist;
-      if (result.originalKey) el.inputKey.value = result.originalKey;
-      if (result.tempo) el.inputTempo.value = result.tempo;
-      if (result.content) el.inputContent.value = result.content;
-
-      const searchLinkHtml = `<a href="${escapeHtml(result.chordSearchUrl)}" target="_blank" rel="noopener noreferrer">🔍 查看网上原版和弦谱</a>`;
-
-      if (result.source === 'curated-bank') {
+      if (result.needsConfirmation && result.candidates.length > 0) {
+        // Found verified online lyrics -> preview first and require user confirmation BEFORE importing!
+        state.youtubeVerifySession = {
+          chordSearchUrl: result.chordSearchUrl,
+          candidates: result.candidates,
+          selectedIndex: 0
+        };
         el.youtubeImportStatus.innerHTML =
-          `✅ 精准匹配敬拜曲库：<strong>《${escapeHtml(result.title)}》</strong>（${escapeHtml(result.artist)}，原调 ${escapeHtml(result.originalKey)}），已自动导入完整歌词与准确和弦！保存后 12 个调均可一键转调。 ${searchLinkHtml}`;
-        showToast(`已从 YouTube 精准导入《${result.title}》完整和弦谱！`);
-      } else if (result.source === 'online-lyrics') {
+          `🔎 已识别歌名 <strong>《${escapeHtml(result.title)}》</strong> 并在网上找到匹配歌词！请先在下方预览核对，确定无误后再点「确认导入」。 ${searchLinkHtml}`;
+        renderYoutubeVerifyBox();
+        showToast('已在网上找到歌词，请核对后点击确认导入');
+      } else if (result.source === 'auto-bank') {
+        // Not found in online public DB -> auto-import from curated worship chord bank
+        el.inputTitle.value = result.title;
+        el.inputArtist.value = result.artist || '';
+        el.inputKey.value = result.originalKey || preferredKey;
+        el.inputTempo.value = result.tempo || '';
+        el.inputContent.value = result.content || '';
         el.youtubeImportStatus.innerHTML =
-          `✅ 已识别 <strong>《${escapeHtml(result.title)}》</strong> 并成功联网自动抓到歌词，已按 ${escapeHtml(result.originalKey)} 调自动配好可全 12 调一键转调的和弦框架！您可直接保存或微调和弦，也可 ${searchLinkHtml} 复制到下方智能转换。`;
-        showToast(`已自动联网抓到《${result.title}》歌词并导入！`);
+          `✅ 公共歌词库暂未收录，已自动从内置敬拜曲库导入 <strong>《${escapeHtml(result.title)}》</strong>（原调 ${escapeHtml(result.originalKey)}，支持全 12 调一键转调）。 ${searchLinkHtml}`;
+        showToast(`网上未找到记录，已自动导入《${result.title}》！`);
       } else {
+        // Not found online -> auto-import title, artist & clean editable template
+        if (result.title) el.inputTitle.value = result.title;
+        if (result.artist) el.inputArtist.value = result.artist;
+        if (result.originalKey) el.inputKey.value = result.originalKey;
+        if (result.content && !el.inputContent.value.trim()) {
+          el.inputContent.value = result.content;
+        }
         el.youtubeImportStatus.innerHTML =
-          `ℹ️ 已识别歌名 <strong>《${escapeHtml(result.title)}》</strong>（${escapeHtml(result.artist || '未知歌手')}），但公共歌词库暂未收录这首歌的纯文本。请点击 ${searchLinkHtml} 复制两行式和弦谱粘贴到下方「智能识别两行式和弦谱」一键导入！`;
-        showToast(`已识别歌名《${result.title}》，请粘贴歌词或和弦谱`);
+          `ℹ️ 网上公共歌词库暂未搜到 <strong>《${escapeHtml(result.title)}》</strong>，已为您自动填入歌名、歌手与基础模板；也可点 ${searchLinkHtml} 复制歌词/两行式和弦谱，粘贴到下方一键转换！`;
+        showToast(`网上未搜到歌词，已自动填入《${result.title}》基础信息`);
       }
     } catch (err) {
       el.youtubeImportStatus.textContent = `⚠️ ${err?.message || '识别失败，请检查 YouTube 链接是否正确'}`;
       showToast(err?.message || 'YouTube 识别失败');
     } finally {
       el.btnYoutubeImport.disabled = false;
-      el.btnYoutubeImport.textContent = '✨ 一键识别导入';
+      el.btnYoutubeImport.textContent = '🔍 识曲并联网核对歌词';
     }
+  });
+
+  el.btnYtCancelVerify.addEventListener('click', () => {
+    state.youtubeVerifySession = null;
+    el.youtubeVerifyBox.hidden = true;
+    showToast('已取消导入，可重新核对或手动粘贴歌词');
+  });
+
+  el.btnYtConfirmImport.addEventListener('click', () => {
+    const sess = state.youtubeVerifySession;
+    if (!sess || !sess.candidates.length) return;
+    const chosen = sess.candidates[sess.selectedIndex] || sess.candidates[0];
+    el.inputTitle.value = chosen.title || '';
+    el.inputArtist.value = chosen.artist || '';
+    el.inputKey.value = chosen.originalKey || 'G';
+    el.inputTempo.value = chosen.tempo || '';
+    el.inputContent.value = chosen.content || '';
+    el.youtubeVerifyBox.hidden = true;
+    state.youtubeVerifySession = null;
+    const searchLinkHtml = `<a href="${escapeHtml(sess.chordSearchUrl)}" target="_blank" rel="noopener noreferrer">🔍 网上核对原版和弦</a>`;
+    el.youtubeImportStatus.innerHTML =
+      `✅ 已确认并导入 <strong>《${escapeHtml(chosen.title)}》</strong>（${escapeHtml(chosen.originalKey)} 调，保存后 12 个调均可一键转调）！ ${searchLinkHtml}`;
+    showToast(`已确认导入《${chosen.title}》！`);
   });
 
   // Admin Center Controls & Search Bars
