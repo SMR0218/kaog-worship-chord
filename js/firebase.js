@@ -170,10 +170,14 @@ export function subscribeMyEditorStatus(uid, onUpdate) {
     (snap) => {
       if (snap.exists() && snap.data()?.approved === true) {
         const d = snap.data();
+        const role =
+          d.role === 'joint_director' ? 'joint_director' :
+          d.role === 'section_leader' ? 'section_leader' :
+          'editor';
         onUpdate({
           approved: true,
-          role: d.role === 'section_leader' ? 'section_leader' : 'editor',
-          leaderSection: d.leaderSection || ''
+          role,
+          leaderSection: role === 'section_leader' ? (d.leaderSection || '') : ''
         });
       } else {
         onUpdate({ approved: false, role: 'viewer', leaderSection: '' });
@@ -301,6 +305,64 @@ export async function seedCloudSongsIfEmpty(defaultSongs, defaultSetlistIds, use
   return true;
 }
 
+// --- Advance Calendar Sunday Setlists (Per-Department & Per-Date) ---
+
+export function subscribeSundaySetlists(onUpdate, onError) {
+  return onSnapshot(
+    collection(db, 'sundaySetlists'),
+    (snap) => {
+      const bySection = { Chinese: {}, English: {}, Tamil: {} };
+      snap.forEach((d) => {
+        const data = d.data();
+        const sec = data.section;
+        const date = data.date;
+        if (!['Chinese', 'English', 'Tamil'].includes(sec) || !date) return;
+        bySection[sec][date] = {
+          id: d.id,
+          section: sec,
+          date,
+          songIds: Array.isArray(data.songIds) ? data.songIds : [],
+          setlistKeys: data.setlistKeys && typeof data.setlistKeys === 'object' ? data.setlistKeys : {},
+          sortMode: data.sortMode === 'alpha' ? 'alpha' : 'custom',
+          updatedAt: data.updatedAt || 0,
+          updatedBy: data.updatedBy || ''
+        };
+      });
+      onUpdate(bySection);
+    },
+    onError
+  );
+}
+
+export async function saveSundaySetlistForDateToCloud(
+  section,
+  dateStr,
+  { songIds = [], setlistKeys = {}, sortMode = 'custom' },
+  userEmail
+) {
+  const validSec = ['Chinese', 'English', 'Tamil'].includes(section) ? section : 'Chinese';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw new Error('Invalid date format (expected YYYY-MM-DD)');
+  }
+  const docId = `${validSec}_${dateStr}`;
+  const cleanIds = (songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 200);
+  const cleanKeys = {};
+  for (const [k, v] of Object.entries(setlistKeys || {})) {
+    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string' && v.length > 0 && v.length <= 12) {
+      cleanKeys[k] = v;
+    }
+  }
+  await setDoc(doc(db, 'sundaySetlists', docId), {
+    section: validSec,
+    date: dateStr,
+    songIds: cleanIds,
+    setlistKeys: cleanKeys,
+    sortMode: sortMode === 'alpha' ? 'alpha' : 'custom',
+    updatedAt: Date.now(),
+    updatedBy: String(userEmail || 'editor').slice(0, 150)
+  });
+}
+
 // --- Joint Worship Events (Exclusively used inside Joint Worship Hub) ---
 
 export function subscribeJointEvents(onUpdate, onError) {
@@ -321,6 +383,9 @@ export function subscribeJointEvents(onUpdate, onError) {
           roster: data.roster || '',
           guestInviteEnabled: data.guestInviteEnabled !== false,
           archived: data.archived === true,
+          archivedAt: data.archivedAt || 0,
+          archivedBy: data.archivedBy || '',
+          restoreDismissed: data.restoreDismissed === true,
           updatedAt: data.updatedAt || 0,
           updatedBy: data.updatedBy || ''
         });
@@ -362,7 +427,51 @@ export async function saveJointEventToCloud(evt, userLabel) {
     updatedAt: Date.now(),
     updatedBy: String(userLabel || 'leader').slice(0, 150)
   };
+  if (evt.archivedAt) payload.archivedAt = evt.archivedAt;
+  if (evt.archivedBy) payload.archivedBy = String(evt.archivedBy).slice(0, 150);
+  if (typeof evt.restoreDismissed === 'boolean') payload.restoreDismissed = evt.restoreDismissed;
+
   await setDoc(doc(db, 'jointEvents', evt.id), payload);
+}
+
+/**
+ * Authorized Exit-Delete (Super Admin or Joint Worship Director ONLY):
+ * Soft-archives the Joint Event so it is safely backed up in cloud and can be restored on re-entry!
+ */
+export async function archiveJointEventAsBackup(evt, userLabel) {
+  const now = Date.now();
+  const cleanActor = String(userLabel || 'director').slice(0, 150);
+  await updateDoc(doc(db, 'jointEvents', evt.id), {
+    archived: true,
+    archivedAt: now,
+    archivedBy: cleanActor,
+    restoreDismissed: false,
+    updatedAt: now,
+    updatedBy: cleanActor
+  });
+}
+
+export async function restoreArchivedJointEvent(evt, userLabel) {
+  const now = Date.now();
+  const cleanActor = String(userLabel || 'director').slice(0, 150);
+  await updateDoc(doc(db, 'jointEvents', evt.id), {
+    archived: false,
+    archivedAt: deleteField(),
+    archivedBy: deleteField(),
+    restoreDismissed: deleteField(),
+    updatedAt: now,
+    updatedBy: cleanActor
+  });
+}
+
+export async function dismissArchivedJointEventPrompt(evt, userLabel) {
+  const now = Date.now();
+  const cleanActor = String(userLabel || 'director').slice(0, 150);
+  await updateDoc(doc(db, 'jointEvents', evt.id), {
+    restoreDismissed: true,
+    updatedAt: now,
+    updatedBy: cleanActor
+  });
 }
 
 export async function deleteJointEventFromCloud(eventId) {
@@ -491,7 +600,10 @@ export async function adminApproveEditor(requestDoc, approverEmail = ADMIN_EMAIL
 }
 
 export async function adminSetEditorRole(editorDoc, role, leaderSection = '') {
-  const validRole = role === 'section_leader' ? 'section_leader' : 'editor';
+  const validRole =
+    role === 'joint_director' ? 'joint_director' :
+    role === 'section_leader' ? 'section_leader' :
+    'editor';
   const validSec = validRole === 'section_leader' && ['Chinese', 'English', 'Tamil'].includes(leaderSection)
     ? leaderSection
     : '';
