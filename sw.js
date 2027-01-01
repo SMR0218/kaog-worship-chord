@@ -1,4 +1,4 @@
-const CACHE_NAME = 'worship-chord-v25';
+const CACHE_NAME = 'worship-chord-v26';
 const ASSETS = [
   './',
   './index.html',
@@ -8,11 +8,11 @@ const ASSETS = [
   './icon-180.png?v=23',
   './icon-192.png?v=23',
   './icon-512.png',
-  './js/app.js?v=25',
+  './js/app.js?v=26',
   './js/i18n.js?v=21',
   './js/firebase.js?v=24',
-  './js/chinese_catalog.js?v=25',
-  './js/youtube.js?v=25',
+  './js/chinese_catalog.js?v=26',
+  './js/youtube.js?v=26',
   './js/pdf.js?v=21',
   './js/sort.js',
   './js/transpose.js',
