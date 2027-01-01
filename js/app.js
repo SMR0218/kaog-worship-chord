@@ -30,7 +30,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=29';
+import { t } from './i18n.js?v=34';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -97,19 +97,38 @@ const JOINT_EVENT_SESSION_KEY = 'wc_pending_joint_event_v1';
 const SUNDAY_TARGET_SESSION_KEY = 'wc_pending_sunday_target_v1';
 const LOGIN_ANIM_SESSION_PREFIX = 'wc_login_welcome_seen_v30_';
 
-const WORSHIP_COVER_POOL = [
-  './covers/cover-01.jpg',
-  './covers/cover-02.jpg',
-  './covers/cover-03.jpg',
-  './covers/cover-04.jpg',
-  './covers/cover-05.jpg',
-  './covers/cover-06.jpg',
-  './covers/cover-07.jpg',
-  './covers/cover-08.jpg',
-  './covers/cover-09.jpg',
-  './covers/cover-10.jpg',
-  './covers/cover-11.jpg'
-];
+const WORSHIP_COVER_POOLS_BY_LANG = {
+  zh: [
+    './covers/cover-01.jpg', // 赞美之泉 · 恩典之路 / 不要放弃
+    './covers/cover-02.jpg', // 赞美之泉 · 全新的你
+    './covers/cover-03.jpg', // 赞美之泉 · 沙漠中的赞美
+    './covers/cover-04.jpg', // 赞美之泉 · 新的事将要成就
+    './covers/cover-05.jpg', // 约书亚乐团 · 荣美辉煌
+    './covers/cover-06.jpg', // 盛晓玫 · 脚步
+    './covers/zh-08.jpg',    // 生命河灵粮堂 · 耶稣，万国的盼望
+    './covers/zh-09.jpg'     // 约书亚乐团 · 爱赢了
+  ],
+  en: [
+    './covers/cover-07.jpg', // Elevation Worship · Praise
+    './covers/cover-08.jpg', // Bethel Music · Goodness of God
+    './covers/cover-09.jpg', // Hillsong Worship · What a Beautiful Name
+    './covers/cover-10.jpg', // Maverick City Music · Gratitude
+    './covers/cover-11.jpg', // Phil Wickham · Living Hope
+    './covers/en-06.jpg',    // Matt Redman · 10,000 Reasons
+    './covers/en-07.jpg',    // Sinach · Way Maker
+    './covers/en-08.jpg'     // Elevation Worship · Graves into Gardens
+  ],
+  ta: [
+    './covers/ta-01.jpg',    // Fr. S.J. Berchmans · Jebathotta Jeyageethangal
+    './covers/ta-02.jpg',    // Gersson Edinbaro · Nirappidunga
+    './covers/ta-03.jpg',    // Ps. John Jebaraj · Levi 3
+    './covers/ta-04.jpg',    // Benny Joshua · Parisutharae
+    './covers/ta-05.jpg',    // Ps. Alwin Thomas · Nandri 6
+    './covers/ta-06.jpg',    // Jollee Abraham · Stothiram
+    './covers/ta-07.jpg',    // Joel Thomasraj · Yellame (Live)
+    './covers/ta-08.jpg'     // Pastor David & Stephen J. Renswick · Uthamiyae
+  ]
+};
 
 // KAOG Standard Worship Serving Roles
 const ALL_SERVING_ROLES = ['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'];
@@ -405,6 +424,7 @@ const el = {
   riCounterNum: document.getElementById('ri-counter-num'),
   btnWelcomeEnter: document.getElementById('btn-welcome-enter'),
   welcomeEnterLabel: document.getElementById('welcome-enter-label'),
+  welcomeFooterCopy: document.getElementById('welcome-footer-copy'),
 
   jointIntroOverlay: document.getElementById('joint-intro-overlay'),
   jointIntroText: document.getElementById('joint-intro-text'),
@@ -1852,8 +1872,24 @@ function clearWelcomeTimers() {
   }
 }
 
-function pickRandomWorshipCovers(count = 4) {
-  const pool = [...WORSHIP_COVER_POOL];
+function resolveBootIntroLang() {
+  try {
+    const qp = new URLSearchParams(window.location.search).get('lang');
+    if (qp === 'zh' || qp === 'en' || qp === 'ta') return qp;
+  } catch {}
+  // Respect explicit saved user language choice first; if scanning a department QR without saved lang, match that department!
+  if (safeGetStorage(STORAGE_KEYS.LANG_CHOSEN) && ['zh', 'en', 'ta'].includes(state.ui.lang)) {
+    return state.ui.lang;
+  }
+  const qrSec = state.pendingSundayTarget?.section || state.myProfile?.section || '';
+  if (qrSec === 'English') return 'en';
+  if (qrSec === 'Tamil') return 'ta';
+  return ['zh', 'en', 'ta'].includes(state.ui.lang) ? state.ui.lang : 'zh';
+}
+
+function pickRandomWorshipCovers(lang = 'zh', count = 4) {
+  const srcPool = WORSHIP_COVER_POOLS_BY_LANG[lang] || WORSHIP_COVER_POOLS_BY_LANG.zh;
+  const pool = [...srcPool];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -1863,25 +1899,29 @@ function pickRandomWorshipCovers(count = 4) {
 
 function syncBootIntroText() {
   if (!el.loginWelcomeOverlay) return;
+  const lang = resolveBootIntroLang();
   const memberName = (state.myProfile?.name || state.user?.displayName || '').trim();
-  const isEn = state.ui.lang === 'en';
-  const isTa = state.ui.lang === 'ta';
-  el.welcomeEyebrow.textContent = tr('loginWelcomeTop');
-  el.welcomeTitle.textContent = tr('loginWelcomeMain');
-  el.welcomeSub.textContent = tr('loginWelcomeSub');
+  const isEn = lang === 'en';
+  const isTa = lang === 'ta';
+  el.welcomeEyebrow.textContent = t(lang, 'loginWelcomeTop');
+  el.welcomeTitle.textContent = t(lang, 'loginWelcomeMain');
+  el.welcomeSub.textContent = t(lang, 'loginWelcomeSub');
+  if (el.welcomeFooterCopy) {
+    el.welcomeFooterCopy.textContent = t(lang, 'loginFooterCopy');
+  }
   el.welcomeMember.textContent = memberName
     ? (isEn ? `Hello, ${memberName}` : isTa ? `வணக்கம், ${memberName}` : `你好，${memberName}`)
-    : (state.bootDestination === 'auth' ? 'KAOG Worship' : getBrandTitleForCurrentContext());
+    : (state.bootDestination === 'auth' ? t(lang, 'loginWelcomeMain') : getBrandTitleForCurrentContext());
 
   if (state.bootWaitingToEnter) {
     el.welcomeEnterLabel.textContent = isEn ? 'Connecting...' : isTa ? 'இணைக்கிறது...' : '正在进入...';
   } else if (state.bootDestination === 'auth') {
     el.welcomeEnterLabel.textContent = isEn ? 'Sign In & Enter' : isTa ? 'உள்நுழைந்து நுழைய' : '登录并进入';
   } else {
-    el.welcomeEnterLabel.textContent = tr('loginEnterBtn');
+    el.welcomeEnterLabel.textContent = t(lang, 'loginEnterBtn');
   }
 
-  const marqueeStr = tr('loginMarqueeText');
+  const marqueeStr = t(lang, 'loginMarqueeText');
   el.welcomeMarquee1.textContent = marqueeStr;
   el.welcomeMarquee2.textContent = marqueeStr;
   el.welcomeMarquee3.textContent = marqueeStr;
@@ -1976,8 +2016,9 @@ function startBootIntroAnimation() {
   el.authLoading.hidden = true;
   el.loginWelcomeOverlay.hidden = false;
 
-  // Build 5-card center square stack: 4 RANDOM famous worship covers + 5th FINAL KAOG Logo!
-  const chosenCovers = pickRandomWorshipCovers(4);
+  // Build 5-card center square stack: 4 RANDOM language-specific famous worship covers + 5th FINAL KAOG Logo!
+  const introLang = resolveBootIntroLang();
+  const chosenCovers = pickRandomWorshipCovers(introLang, 4);
   const stackItems = [
     ...chosenCovers.map((src) => ({ src, isLogo: false })),
     { src: './logo.png?v=23', isLogo: true }
@@ -6435,22 +6476,23 @@ async function init() {
     !el.leaderDutyBanner ||
     !el.servingRoleModal ||
     !el.sundayRosterModal ||
+    !el.welcomeFooterCopy ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v33') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v33', '1');
+      if (sessionStorage.getItem('wc_html_heal_v34') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v34', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=33`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=34`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v33'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v34'); } catch {}
   }
 
   capturePendingUrlParams();
