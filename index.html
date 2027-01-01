@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="KAOG中文部" />
+  <title>KAOG中文部 · 敬拜团和弦谱</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="chord-yellow">
+  <div id="app" class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar: Setlist & Song Library -->
+    <aside id="sidebar" class="sidebar" aria-label="歌库与主日歌单">
+      <div class="sidebar-header">
+        <div class="brand">
+          <img src="./icon.svg" alt="" class="brand-icon" />
+          <div>
+            <div class="brand-title">KAOG中文部</div>
+            <div class="brand-sub">敬拜团和弦谱 · WorshipChord</div>
+          </div>
+        </div>
+        <button id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="关闭侧边栏">✕</button>
+      </div>
+
+      <div class="sidebar-tabs" role="tablist">
+        <button id="tab-setlist" class="tab-btn active" role="tab" aria-selected="true">
+          本周歌单 <span id="setlist-count" class="badge-count">0</span>
+        </button>
+        <button id="tab-library" class="tab-btn" role="tab" aria-selected="false">
+          全部歌库 <span id="library-count" class="badge-count">0</span>
+        </button>
+      </div>
+
+      <div class="sidebar-actions">
+        <div class="search-wrap" id="search-wrap">
+          <input id="song-search" type="search" placeholder="搜索歌名、作者或调性..." aria-label="搜索歌曲" />
+        </div>
+        <button id="btn-new-song" class="btn btn-primary btn-full">+ 新增歌曲 / 智能导入</button>
+      </div>
+
+      <div id="sidebar-list" class="sidebar-list"></div>
+
+      <div class="sidebar-footer">
+        <button id="btn-reset-defaults" class="btn-link" title="恢复内置的 5 首示例歌曲">恢复默认示例歌库</button>
+      </div>
+    </aside>
+
+    <!-- Main Stage Area -->
+    <main class="stage-main">
+      <!-- Top Header Bar -->
+      <header class="stage-header">
+        <div class="header-left">
+          <button id="btn-open-sidebar" class="icon-btn" aria-label="打开歌单与歌库" title="歌单 / 歌库">
+            <span class="hamburger">☰</span>
+          </button>
+          <div class="song-heading">
+            <h1 id="song-title" class="song-title">请选择歌曲</h1>
+            <div id="song-meta" class="song-meta"></div>
+          </div>
+        </div>
+
+        <div class="header-controls">
+          <div class="control-group" title="调整字号">
+            <button id="btn-font-down" class="btn btn-ghost" aria-label="缩小字体">A-</button>
+            <span id="font-size-label" class="font-label">20</span>
+            <button id="btn-font-up" class="btn btn-ghost" aria-label="放大字体">A+</button>
+          </div>
+          <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色（亮黄 / 亮青）">和弦色</button>
+          <button id="btn-edit-current" class="btn btn-ghost" title="编辑当前歌曲">编辑</button>
+          <button id="btn-stage-focus" class="btn btn-ghost" title="舞台专注模式（隐藏控制栏）">专注</button>
+        </div>
+      </header>
+
+      <!-- Transpose & Capo Toolbar -->
+      <section id="transpose-toolbar" class="transpose-bar" aria-label="转调与变调夹控制">
+        <div class="key-buttons" id="key-buttons" role="group" aria-label="12 个调快捷按钮"></div>
+
+        <div class="transpose-secondary">
+          <div class="semitone-controls">
+            <button id="btn-transpose-down" class="btn btn-step" title="降半音">-1 半音</button>
+            <button id="btn-transpose-up" class="btn btn-step" title="升半音">+1 半音</button>
+            <button id="btn-transpose-reset" class="btn btn-reset">恢复原调</button>
+          </div>
+
+          <div class="capo-controls">
+            <label for="capo-select" class="capo-label">变调夹 Capo</label>
+            <select id="capo-select" class="capo-select" aria-label="选择变调夹品位">
+              <option value="0">0 (无)</option>
+              <option value="1">1 品</option>
+              <option value="2">2 品</option>
+              <option value="3">3 品</option>
+              <option value="4">4 品</option>
+              <option value="5">5 品</option>
+              <option value="6">6 品</option>
+              <option value="7">7 品</option>
+              <option value="8">8 品</option>
+              <option value="9">9 品</option>
+              <option value="10">10 品</option>
+              <option value="11">11 品</option>
+            </select>
+            <div id="key-status-badge" class="key-status-badge"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Floating Exit Focus Button (shown only in Focus Mode) -->
+      <button id="btn-exit-focus" class="exit-focus-btn" hidden>退出专注模式</button>
+
+      <!-- Chord Sheet Viewport -->
+      <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
+        <div id="chord-sheet" class="chord-sheet"></div>
+      </section>
+
+      <!-- Bottom Setlist Quick Navigation -->
+      <footer class="stage-footer">
+        <button id="btn-prev-song" class="btn btn-nav">← 上一首</button>
+        <div id="nav-status" class="nav-status">本周歌单</div>
+        <button id="btn-next-song" class="btn btn-nav">下一首 →</button>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Add / Edit Song Modal -->
+  <div id="song-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">新增歌曲</h2>
+        <button id="btn-close-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+
+      <form id="song-form" class="modal-body">
+        <input type="hidden" id="edit-song-id" />
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="input-title">歌名 *</label>
+            <input id="input-title" type="text" required placeholder="例如：恩典之路" />
+          </div>
+          <div class="form-field">
+            <label for="input-artist">敬拜团 / 作者</label>
+            <input id="input-artist" type="text" placeholder="例如：赞美之泉" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-field">
+            <label for="input-key">原调 *</label>
+            <select id="input-key">
+              <option value="C">C</option>
+              <option value="Db">Db / C#</option>
+              <option value="D">D</option>
+              <option value="Eb">Eb</option>
+              <option value="E">E</option>
+              <option value="F">F</option>
+              <option value="Gb">Gb / F#</option>
+              <option value="G" selected>G</option>
+              <option value="Ab">Ab</option>
+              <option value="A">A</option>
+              <option value="Bb">Bb</option>
+              <option value="B">B</option>
+              <option value="Am">Am</option>
+              <option value="Em">Em</option>
+              <option value="Dm">Dm</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="input-tempo">速度 / 拍号（可选）</label>
+            <input id="input-tempo" type="text" placeholder="例如：72 BPM · 4/4" />
+          </div>
+        </div>
+
+        <!-- Smart 2-line Converter Box -->
+        <div class="smart-import-box">
+          <div class="smart-import-header">
+            <span class="smart-badge">✨ 智能识别两行式和弦谱（免手动加括号）</span>
+            <button type="button" id="btn-toggle-smart" class="btn-link">展开 / 收起</button>
+          </div>
+          <div id="smart-import-panel" class="smart-import-panel">
+            <p class="smart-hint">从网上复制“第一行是和弦、第二行是歌词”的普通谱子粘贴到下方，点击转换即可自动绑定到对应歌词上：</p>
+            <textarea id="input-twoline" rows="6" placeholder="示例：
+[Verse]
+G        D/F#    Em        Bm
+你是我的 主，    引我走正  义路
+C        G/B     Am7       D
+高山或低 谷，    都是你在保 护"></textarea>
+            <div class="smart-actions">
+              <button type="button" id="btn-convert-twoline" class="btn btn-accent">⚡ 智能转换并填入下方谱面</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="input-content">
+            和弦谱正文（支持方括号格式，如 <code>[G]你是我的[D/F#]主</code>，段落用 <code>[Verse]</code> / <code>[Chorus]</code>）
+          </label>
+          <textarea id="input-content" rows="10" required placeholder="[Verse]&#10;[G]你是我的[D/F#]主..."></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-modal" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">保存歌曲</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
