@@ -21,7 +21,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=28';
+import { t } from './i18n.js?v=29';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -86,7 +86,21 @@ const STORAGE_KEYS = {
 const REVIEW_SESSION_KEY = 'wc_pending_gmail_review_v1';
 const JOINT_EVENT_SESSION_KEY = 'wc_pending_joint_event_v1';
 const SUNDAY_TARGET_SESSION_KEY = 'wc_pending_sunday_target_v1';
-const LOGIN_ANIM_SESSION_PREFIX = 'wc_login_welcome_seen_';
+const LOGIN_ANIM_SESSION_PREFIX = 'wc_login_welcome_seen_v29_';
+
+const WORSHIP_COVER_POOL = [
+  './covers/cover-01.jpg',
+  './covers/cover-02.jpg',
+  './covers/cover-03.jpg',
+  './covers/cover-04.jpg',
+  './covers/cover-05.jpg',
+  './covers/cover-06.jpg',
+  './covers/cover-07.jpg',
+  './covers/cover-08.jpg',
+  './covers/cover-09.jpg',
+  './covers/cover-10.jpg',
+  './covers/cover-11.jpg'
+];
 
 // KAOG Standard Worship Serving Roles
 const ALL_SERVING_ROLES = ['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'];
@@ -215,6 +229,9 @@ let setlistUnsub = null;
 let sessionActive = false;
 let introTimers = [];
 let welcomeTimers = [];
+let welcomeCounterRaf = null;
+let welcomeOnEnterCallback = null;
+let welcomeReadyToEnter = false;
 
 function isSectionLeader() {
   return Boolean(
@@ -263,6 +280,16 @@ const el = {
   welcomeTitle: document.getElementById('welcome-title'),
   welcomeMember: document.getElementById('welcome-member'),
   welcomeSub: document.getElementById('welcome-sub'),
+  welcomeMarquee1: document.getElementById('welcome-marquee-1'),
+  welcomeMarquee2: document.getElementById('welcome-marquee-2'),
+  welcomeMarquee3: document.getElementById('welcome-marquee-3'),
+  welcomeMarquee4: document.getElementById('welcome-marquee-4'),
+  riStackBox: document.getElementById('ri-stack-box'),
+  riCoversLayer: document.getElementById('ri-covers-layer'),
+  riCounterNum: document.getElementById('ri-counter-num'),
+  btnWelcomeEnter: document.getElementById('btn-welcome-enter'),
+  welcomeEnterLabel: document.getElementById('welcome-enter-label'),
+  btnWelcomeReplay: document.getElementById('btn-welcome-replay'),
 
   jointIntroOverlay: document.getElementById('joint-intro-overlay'),
   jointIntroText: document.getElementById('joint-intro-text'),
@@ -1135,39 +1162,61 @@ function ensureCurrentSongSelected() {
   }
 }
 
-// --- Cinematic 3D Zoom-Through Login Welcome Animation ---
+// --- Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + Pause + Click "Enter" 3D Zoom-Through ---
 function clearWelcomeTimers() {
   for (const id of welcomeTimers) clearTimeout(id);
   welcomeTimers = [];
+  if (welcomeCounterRaf) {
+    cancelAnimationFrame(welcomeCounterRaf);
+    welcomeCounterRaf = null;
+  }
 }
 
-function finishLoginWelcomeOverlay(onDone) {
+function pickRandomWorshipCovers(count = 4) {
+  const pool = [...WORSHIP_COVER_POOL];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, count);
+}
+
+function triggerWelcomeEnterPortal() {
+  if (!el.loginWelcomeOverlay || el.loginWelcomeOverlay.hidden) return;
+  if (el.loginWelcomeOverlay.classList.contains('zoom-through')) return;
   clearWelcomeTimers();
-  el.loginWelcomeOverlay.hidden = true;
-  el.loginWelcomeOverlay.classList.remove('zoom-through');
-  el.appShell.classList.remove('app-entering', 'app-entered');
-  if (typeof onDone === 'function') onDone();
+
+  // Ensure the final KAOG Logo is visible if user clicked Enter early
+  const logoSlide = el.riCoversLayer?.querySelector('.ri-cover-slide.is-logo');
+  if (logoSlide) logoSlide.classList.add('reveal');
+
+  el.loginWelcomeOverlay.classList.add('zoom-through');
+  el.appShell.classList.remove('app-entering');
+  el.appShell.classList.add('app-entered');
+
+  const cb = welcomeOnEnterCallback;
+  welcomeOnEnterCallback = null;
+  welcomeReadyToEnter = false;
+
+  const tDone = setTimeout(() => {
+    el.loginWelcomeOverlay.hidden = true;
+    el.loginWelcomeOverlay.classList.remove('revealed', 'ri-ready', 'zoom-through');
+    el.appShell.classList.remove('app-entering', 'app-entered');
+    if (typeof cb === 'function') cb();
+  }, 940);
+  welcomeTimers.push(tDone);
 }
 
 function playLoginWelcomeAnimation(onDone) {
-  if (!el.loginWelcomeOverlay) {
+  if (!el.loginWelcomeOverlay || !el.riCoversLayer) {
     if (typeof onDone === 'function') onDone();
     return;
   }
   clearWelcomeTimers();
-  el.loginWelcomeOverlay.classList.remove('zoom-through');
+  welcomeOnEnterCallback = typeof onDone === 'function' ? onDone : welcomeOnEnterCallback;
+  welcomeReadyToEnter = false;
 
-  // Re-clone scene so 3D CSS animations always restart from frame 0 cleanly
-  const scene = el.loginWelcomeOverlay.querySelector('.login-welcome-scene');
-  if (scene) {
-    const clone = scene.cloneNode(true);
-    scene.parentNode.replaceChild(clone, scene);
-    el.welcomeEyebrow = clone.querySelector('#welcome-eyebrow');
-    el.welcomeTitle = clone.querySelector('#welcome-title');
-    el.welcomeMember = clone.querySelector('#welcome-member');
-    el.welcomeSub = clone.querySelector('#welcome-sub');
-  }
-
+  // Populate localized editorial text
   const memberName = (state.myProfile?.name || state.user?.displayName || '').trim();
   const isEn = state.ui.lang === 'en';
   const isTa = state.ui.lang === 'ta';
@@ -1176,31 +1225,85 @@ function playLoginWelcomeAnimation(onDone) {
   el.welcomeSub.textContent = tr('loginWelcomeSub');
   el.welcomeMember.textContent = memberName
     ? (isEn ? `Hello, ${memberName}` : isTa ? `வணக்கம், ${memberName}` : `你好，${memberName}`)
-    : '';
+    : getBrandTitleForCurrentContext();
+  el.welcomeEnterLabel.textContent = tr('loginEnterBtn');
+  el.btnWelcomeReplay.textContent = `↺ ${tr('loginReplayBtn')}`;
 
+  const marqueeStr = tr('loginMarqueeText');
+  el.welcomeMarquee1.textContent = marqueeStr;
+  el.welcomeMarquee2.textContent = marqueeStr;
+  el.welcomeMarquee3.textContent = marqueeStr;
+  el.welcomeMarquee4.textContent = marqueeStr;
+
+  // Reset overlay classes to dark navy preloader state
+  el.loginWelcomeOverlay.classList.remove('revealed', 'ri-ready', 'zoom-through');
   el.appShell.classList.remove('app-entered');
   el.appShell.classList.add('app-entering');
+  el.riCounterNum.textContent = '00';
+
+  // Build 5-card center square stack: 4 RANDOM famous worship covers + 5th FINAL KAOG Logo!
+  const chosenCovers = pickRandomWorshipCovers(4);
+  const stackItems = [
+    ...chosenCovers.map((src) => ({ src, isLogo: false })),
+    { src: './logo.png?v=23', isLogo: true }
+  ];
+
+  el.riCoversLayer.innerHTML = '';
+  const slideNodes = stackItems.map((item) => {
+    const div = document.createElement('div');
+    div.className = `ri-cover-slide${item.isLogo ? ' is-logo' : ''}`;
+    const img = document.createElement('img');
+    img.src = item.src;
+    img.alt = item.isLogo ? 'KAOG Logo' : 'Worship Album Cover';
+    img.decoding = 'sync';
+    div.appendChild(img);
+    el.riCoversLayer.appendChild(div);
+    return div;
+  });
+
   el.loginWelcomeOverlay.hidden = false;
 
-  const skipHandler = () => {
-    el.loginWelcomeOverlay.removeEventListener('click', skipHandler);
-    finishLoginWelcomeOverlay(onDone);
+  // Smooth rolling counter 00 -> 100 synchronized with the 5 unhurried square reveals (~3.55s)
+  const totalCountDuration = 3550;
+  const startTs = performance.now();
+  const tickCounter = (now) => {
+    const progress = Math.min(1, (now - startTs) / totalCountDuration);
+    // Ease-in-out curve matching the deliberate Codegrid cadence
+    const eased = progress < 0.5
+      ? 2 * progress * progress
+      : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+    const val = Math.min(100, Math.round(eased * 100));
+    el.riCounterNum.textContent = val < 10 ? `0${val}` : String(val);
+    if (progress < 1) {
+      welcomeCounterRaf = requestAnimationFrame(tickCounter);
+    } else {
+      el.riCounterNum.textContent = '100';
+      welcomeCounterRaf = null;
+    }
   };
-  el.loginWelcomeOverlay.addEventListener('click', skipHandler);
+  welcomeCounterRaf = requestAnimationFrame(tickCounter);
 
-  // Phase 2: Zoom IN and fly straight THROUGH the 3D KAOG logo into the website!
-  const tZoom = setTimeout(() => {
-    el.loginWelcomeOverlay.classList.add('zoom-through');
-    el.appShell.classList.remove('app-entering');
-    el.appShell.classList.add('app-entered');
-  }, 1220);
-  welcomeTimers.push(tZoom);
+  // Unhurried, deliberate center-outward square cover reveals:
+  // Cover 1 (0.20s) -> Cover 2 (0.90s) -> Cover 3 (1.60s) -> Cover 4 (2.30s) -> FINAL KAOG LOGO (3.00s)
+  const revealDelays = [200, 900, 1600, 2300, 3000];
+  slideNodes.forEach((node, idx) => {
+    const tid = setTimeout(() => {
+      node.classList.add('reveal');
+    }, revealDelays[idx]);
+    welcomeTimers.push(tid);
+  });
 
-  const tDone = setTimeout(() => {
-    el.loginWelcomeOverlay.removeEventListener('click', skipHandler);
-    finishLoginWelcomeOverlay(onDone);
-  }, 2160);
-  welcomeTimers.push(tDone);
+  // Phase 2 (3.75s): Upward white curtain wipe + giant marquee + masked text + "进入" CTA!
+  // Then PAUSES gracefully here until the user explicitly clicks "进入"!
+  const tReveal = setTimeout(() => {
+    el.loginWelcomeOverlay.classList.add('revealed');
+    welcomeReadyToEnter = true;
+    const tReady = setTimeout(() => {
+      el.loginWelcomeOverlay.classList.add('ri-ready');
+    }, 1150);
+    welcomeTimers.push(tReady);
+  }, 3750);
+  welcomeTimers.push(tReveal);
 }
 
 // --- Minimalist Logo Illumination Intro Animation (Entering Joint Worship) ---
@@ -4029,6 +4132,15 @@ function bindEvents() {
     } catch {}
   });
 
+  // Intro Welcome Portal: Explicit "Enter" button + Replay button + Center Logo click
+  el.btnWelcomeEnter.addEventListener('click', () => triggerWelcomeEnterPortal());
+  el.riStackBox.addEventListener('click', () => {
+    if (welcomeReadyToEnter) triggerWelcomeEnterPortal();
+  });
+  el.btnWelcomeReplay.addEventListener('click', () => {
+    playLoginWelcomeAnimation(welcomeOnEnterCallback);
+  });
+
   // Normal Sunday Calendar, Roster & QR Share Buttons
   el.btnOpenNormalCalendar.addEventListener('click', () => openCalendarModal('normal'));
   el.btnOpenSundayRoster.addEventListener('click', openSundayRosterModal);
@@ -5041,6 +5153,11 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    if (!el.loginWelcomeOverlay.hidden && welcomeReadyToEnter && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      triggerWelcomeEnterPortal();
+      return;
+    }
     if (!state.user || el.appShell.hidden) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -5086,24 +5203,26 @@ async function init() {
     !el.jointIntroOverlay ||
     !el.jointExitModal ||
     !el.loginWelcomeOverlay ||
+    !el.btnWelcomeEnter ||
+    !el.riCoversLayer ||
     !el.servingRoleModal ||
     !el.sundayRosterModal ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v28') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v28', '1');
+      if (sessionStorage.getItem('wc_html_heal_v29') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v29', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=28`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=29`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v28'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v29'); } catch {}
   }
 
   capturePendingUrlParams();
