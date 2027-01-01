@@ -1,14 +1,14 @@
-const CACHE_NAME = 'worship-chord-v22';
+const CACHE_NAME = 'worship-chord-v23';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=21',
+  './styles.css?v=23',
   './manifest.json',
-  './logo.png',
-  './icon-180.png',
-  './icon-192.png',
+  './logo.png?v=23',
+  './icon-180.png?v=23',
+  './icon-192.png?v=23',
   './icon-512.png',
-  './js/app.js?v=21',
+  './js/app.js?v=23',
   './js/i18n.js?v=21',
   './js/firebase.js?v=21',
   './js/youtube.js',
