@@ -2935,6 +2935,26 @@ body.day-mode .leader-duty-banner {
   font-weight: 600;
 }
 
+#roster-paste-box textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+
+#roster-paste-box textarea:focus {
+  border-color: var(--accent);
+}
+
 .roster-parse-status.ok {
   color: var(--success);
 }
