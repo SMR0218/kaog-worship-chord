@@ -4,24 +4,118 @@
 
 import { transposeChord, normalizeKey, getSemitoneDiff, isValidChord } from './transpose.js';
 
-// Common Traditional -> Simplified character mapping for worship song matching
+// Comprehensive Traditional -> Simplified character mapping for worship lyrics & title normalization
 const TRAD_TO_SIMP = {
-  '讚': '赞', '點': '点', '腳': '脚', '愛': '爱', '祢': '你', '禰': '你', '開': '开',
-  '滿': '满', '園': '园', '願': '愿', '這': '这', '國': '国', '來': '来', '們': '们',
-  '裡': '里', '為': '为', '讓': '让', '會': '会', '與': '与', '從': '从', '無': '无',
-  '當': '当', '經': '经', '過': '过', '對': '对', '樣': '样', '見': '见', '聽': '听',
-  '說': '说', '誰': '谁', '請': '请', '謝': '谢', '榮': '荣', '耀': '耀', '靈': '灵',
-  '聖': '圣', '應': '应', '許': '许', '離': '离', '棄': '弃', '傷': '伤', '淚': '泪',
-  '擁': '拥', '飛': '飞', '躍': '跃', '興': '兴', '響': '响', '聲': '声', '禱': '祷',
-  '彎': '弯', '頭': '头', '華': '华', '實': '实', '現': '现', '變': '变', '萬': '万',
-  '寶': '宝', '貴': '贵', '歡': '欢', '樂': '乐', '歌': '歌', '頌': '颂', '穌': '稣',
-  '亞': '亚', '團': '团', '詩': '诗', '獻': '献', '祭': '祭', '壇': '坛',
-  '潔': '洁', '淨': '净', '釋': '释', '醫': '医', '溫': '温', '軟': '软', '權': '权',
-  '審': '审', '惡': '恶', '貼': '贴', '陰': '阴', '靜': '静', '燃': '燃',
-  '曠': '旷', '淹': '淹', '沒': '没', '尋': '寻', '牽': '牵', '處': '处', '傾': '倾',
-  '燼': '烬', '燒': '烧', '煉': '炼', '顯': '显', '彰': '彰', '風': '风', '體': '体',
-  '雙': '双', '遠': '远', '義': '义', '獨': '独', '認': '认', '識': '识', '緊': '紧',
-  '抓': '抓', '帶': '带', '著': '着', '顧': '顾', '嗎': '吗', '麼': '么'
+  '讚':'赞','點':'点','腳':'脚','愛':'爱','祢':'你','禰':'你','袮':'你','祂':'他','開':'开','滿':'满',
+  '園':'园','願':'愿','這':'这','國':'国','來':'来','們':'们','裡':'里','裏':'里','為':'为','讓':'让',
+  '會':'会','與':'与','從':'从','無':'无','當':'当','經':'经','過':'过','對':'对','樣':'样','見':'见',
+  '聽':'听','說':'说','誰':'谁','請':'请','謝':'谢','榮':'荣','靈':'灵','聖':'圣','應':'应','許':'许',
+  '離':'离','棄':'弃','傷':'伤','淚':'泪','擁':'拥','飛':'飞','躍':'跃','興':'兴','響':'响','聲':'声',
+  '禱':'祷','彎':'弯','頭':'头','華':'华','實':'实','現':'现','變':'变','萬':'万','寶':'宝','貴':'贵',
+  '歡':'欢','樂':'乐','頌':'颂','穌':'稣','亞':'亚','團':'团','詩':'诗','獻':'献','壇':'坛','潔':'洁',
+  '淨':'净','釋':'释','醫':'医','溫':'温','軟':'软','權':'权','審':'审','惡':'恶','貼':'贴','陰':'阴',
+  '靜':'静','曠':'旷','尋':'寻','牽':'牵','處':'处','傾':'倾','燼':'烬','燒':'烧','煉':'炼','顯':'显',
+  '風':'风','體':'体','雙':'双','遠':'远','義':'义','獨':'独','認':'认','識':'识','緊':'紧','帶':'带',
+  '著':'着','顧':'顾','嗎':'吗','麼':'么','跡':'迹','蹟':'迹','異':'异','陽':'阳','輕':'轻','勝':'胜',
+  '豐':'丰','賜':'赐','歸':'归','堅':'坚','強':'强','壯':'壮','膽':'胆','懼':'惧','復':'复','甦':'苏',
+  '揚':'扬','動':'动','觸':'触','約':'约','門':'门','問':'问','間':'间','關':'关','難':'难','雲':'云',
+  '電':'电','顏':'颜','長':'长','閃':'闪','閉':'闭','聞':'闻','隊':'队','際':'际','陸':'陆','險':'险',
+  '隨':'随','隱':'隐','隻':'只','雜':'杂','順':'顺','須':'须','預':'预','領':'领','題':'题','類':'类',
+  '書':'书','畫':'画','轉':'转','輝':'辉','進':'进','連':'连','達':'达','遙':'遥','還':'还','邊':'边',
+  '鄉':'乡','鄰':'邻','糧':'粮','臺':'台','眾':'众','傳':'传','廣':'广','學':'学','終':'终','於':'于',
+  '備':'备','齊':'齐','舉':'举','發':'发','戰':'战','絕':'绝','確':'确','恆':'恒','寬':'宽','饒':'饶',
+  '澆':'浇','湧':'涌','鷹':'鹰','騰':'腾','蔭':'荫','稱':'称','號':'号','徹':'彻','莊':'庄','夠':'够',
+  '極':'极','窮':'穷','測':'测','貝':'贝','兒':'儿','軀':'躯','創':'创','贖':'赎','擺':'摆','給':'给',
+  '純':'纯','歷':'历','總':'总','結':'结','準':'准','猶':'犹','壓':'压','擄':'掳','乾':'干','護':'护',
+  '衛':'卫','導':'导','懷':'怀','親':'亲','單':'单','專':'专','盡':'尽','謙':'谦','氣':'气','脈':'脉',
+  '韻':'韵','種':'种','歲':'岁','時':'时','後':'后','燦':'灿','爛':'烂','樹':'树','鳥':'鸟','彌':'弥',
+  '敵':'敌','攪':'搅','擾':'扰','揀':'拣','選':'选','闊':'阔','憂':'忧','慮':'虑','掙':'挣','紮':'扎',
+  '脫':'脱','鎖':'锁','鏈':'链','縛':'缚','綁':'绑','睜':'睁','張':'张','蓋':'盖','攔':'拦','擋':'挡',
+  '禦':'御','鋒':'锋','銳':'锐','劍':'剑','鎧':'铠','裝':'装','彈':'弹','巔':'巅','嶺':'岭','峽':'峡',
+  '淵':'渊','濤':'涛','漲':'涨','匯':'汇','滌':'涤','灑':'洒','潑':'泼','潤':'润','養':'养','綻':'绽',
+  '霧':'雾','熱':'热','熾':'炽','爐':'炉','錘':'锤','鑄':'铸','寫':'写','記':'记','錄':'录','銘':'铭',
+  '覺':'觉','曉':'晓','誠':'诚','懇':'恳','勞':'劳','嘆':'叹','喚':'唤','訴':'诉','講':'讲','談':'谈',
+  '論':'论','證':'证','佈':'布','誇':'夸','獎':'奖','報':'报','債':'债','憐':'怜','憫':'悯','別':'别',
+  '塵':'尘','礫':'砾','巖':'岩','礎':'础','濱':'滨','島':'岛','嶼':'屿','澗':'涧','澤':'泽','濘':'泞',
+  '窪':'洼','岡':'冈','巒':'峦','窩':'窝','蒼':'苍','藍':'蓝','綠':'绿','黃':'黄','銀':'银','銅':'铜',
+  '鐵':'铁','錫':'锡','鉛':'铅','鋼':'钢','鑽':'钻','瑪':'玛','瑩':'莹','爍':'烁','轟':'轰','鳴':'鸣',
+  '搖':'摇','謐':'谧','寧':'宁','詳':'详','諧':'谐','併':'并','聯':'联','繫':'系','續':'续','飄':'飘',
+  '蕩':'荡','繞':'绕','環':'环','圍':'围','摟':'搂','納':'纳','儲':'储','棲':'栖','穩':'稳','賴':'赖',
+  '憑':'凭','藉':'借','矚':'瞩','視':'视','觀':'观','鑑':'鉴','辨':'辨','瞭':'了','驗':'验','嘗':'尝',
+  '試':'试','覓':'觅','獲':'获','贏':'赢','奪':'夺','搶':'抢','佔':'占','屬':'属','託':'托','囑':'嘱',
+  '誡':'诫','訓':'训','誨':'诲','攜':'携','趕':'赶','馳':'驰','邁':'迈','臨':'临','墜':'坠','瀉':'泻',
+  '圓':'圆','驚':'惊','駭':'骇','亂':'乱','紛':'纷','煩':'烦','惱':'恼','悶':'闷','鬱':'郁','鬆':'松',
+  '暢':'畅','悅':'悦','慶':'庆','賀':'贺','標':'标','則':'则','規':'规','範':'范','態':'态','狀':'状',
+  '況':'况','勢':'势','詞':'词','節':'节','調':'调','謠':'谣','詠':'咏','誦':'诵','謳':'讴','緣':'缘',
+  '並':'并','卻':'却','雖':'虽','設':'设','縱':'纵','纔':'才','剛':'刚','將':'将','該':'该','暫':'暂',
+  '驟':'骤','漸':'渐','緩':'缓','遲':'迟','晝':'昼','紀':'纪','載':'载','斷':'断','偉':'伟','奮':'奋',
+  '敗':'败','雞':'鸡','爭':'争','麗':'丽','沒':'没','餘':'余','價':'价','誕':'诞','擇':'择','涼':'凉',
+  '鮮':'鲜','紅':'红','夢':'梦','捨':'舍','個':'个','話':'话','燈':'灯','幫':'帮','嗎':'吗','誰':'谁',
+  '點':'点','淚':'泪','線':'线','編':'编','織':'织','繼':'继','絕':'绝','經':'经','給':'给','維':'维',
+  '細':'细','約':'约','紅':'红','納':'纳','純':'纯','紙':'纸','級':'级','紛':'纷','素':'素','索':'索',
+  '緊':'紧','紫':'紫','累':'累','繁':'繁','繳':'缴','繞':'绕','繪':'绘','繼':'继','繽':'缤','纏':'缠',
+  '罪':'罪','置':'置','罰':'罚','罷':'罢','羅':'罗','羈':'羁','羊':'羊','美':'美','羔':'羔','義':'义',
+  '群':'群','羨':'羡','羽':'羽','翔':'翔','翹':'翘','翻':'翻','翼':'翼','耀':'耀','老':'老','考':'考',
+  '耕':'耕','聖':'圣','聚':'聚','聞':'闻','聯':'联','聰':'聪','聲':'声','職':'职','聽':'听','肅':'肃',
+  '肉':'肉','肯':'肯','肩':'肩','育':'育','背':'背','胎':'胎','勝':'胜','能':'能','脈':'脉','腳':'脚',
+  '脫':'脱','臉':'脸','膽':'胆','臂':'臂','臟':'脏','臣':'臣','臥':'卧','臨':'临','自':'自','臭':'臭',
+  '至':'至','致':'致','臺':'台','與':'与','興':'兴','舉':'举','舊':'旧','舌':'舌','舍':'舍','舒':'舒',
+  '舞':'舞','舟':'舟','船':'船','艙':'舱','艦':'舰','良':'良','艱':'艰','色':'色','藝':'艺','節':'节',
+  '花':'花','芳':'芳','苦':'苦','若':'若','英':'英','茂':'茂','榮':'荣','華':'华','落':'落','葉':'叶',
+  '著':'着','萬':'万','蓋':'盖','蒙':'蒙','蒼':'苍','蘇':'苏','蘋':'苹','蘭':'兰','虎':'虎','處':'处',
+  '虛':'虚','號':'号','虧':'亏','蟲':'虫','蝕':'蚀','融':'融','血':'血','行':'行','街':'街','衛':'卫',
+  '衝':'冲','衣':'衣','表':'表','衰':'衰','衷':'衷','被':'被','裂':'裂','裝':'装','裡':'里','補':'补',
+  '製':'制','複':'复','襲':'袭','西':'西','要':'要','覆':'覆','見':'见','規':'规','視':'视','覺':'觉',
+  '覽':'览','親':'亲','觀':'观','角':'角','解':'解','觸':'触','言':'言','計':'计','訊':'讯','討':'讨',
+  '訓':'训','託':'托','記':'记','訛':'讹','訪':'访','設':'设','許':'许','訴':'诉','診':'诊','証':'证',
+  '評':'评','詞':'词','詢':'询','試':'试','詩':'诗','話':'话','該':'该','詳':'详','誇':'夸','誌':'志',
+  '認':'认','誓':'誓','誕':'诞','誘':'诱','語':'语','誠':'诚','誡':'诫','誤':'误','說':'说','誰':'谁',
+  '課':'课','調':'调','談':'谈','請':'请','論':'论','諦':'谛','諧':'谐','諭':'谕','諮':'咨','諸':'诸',
+  '諾':'诺','謀':'谋','謂':'谓','謝':'谢','謠':'谣','謙':'谦','講':'讲','謹':'谨','證':'证','識':'识',
+  '警':'警','譯':'译','議':'议','護':'护','譽':'誉','讀':'读','變':'变','讓':'让','讚':'赞','谷':'谷',
+  '豐':'丰','象':'象','豪':'豪','貌':'貌','貝':'贝','貞':'贞','負':'负','財':'财','貢':'贡','貧':'贫',
+  '貨':'货','責':'责','貫':'贯','貳':'贰','貴':'贵','貶':'贬','買':'买','貸':'贷','費':'费','貼':'贴',
+  '賀':'贺','資':'资','賈':'贾','賊':'贼','賓':'宾','賜':'赐','賞':'赏','賠':'赔','賢':'贤','賣':'卖',
+  '賦':'赋','質':'质','賴':'赖','賺':'赚','購':'购','賽':'赛','贊':'赞','贈':'赠','贏':'赢','贖':'赎',
+  '赤':'赤','赦':'赦','赫':'赫','走':'走','赴':'赴','起':'起','趁':'趁','超':'超','越':'越','趕':'赶',
+  '趙':'赵','趣':'趣','趨':'趋','足':'足','躍':'跃','身':'身','軀':'躯','車':'车','軍':'军','軒':'轩',
+  '軟':'软','較':'较','載':'载','輔':'辅','輕':'轻','輛':'辆','輝':'辉','輩':'辈','輪':'轮','輸':'输',
+  '轉':'转','轟':'轰','辛':'辛','辭':'辞','辦':'办','辨':'辨','辯':'辩','農':'农','迎':'迎','近':'近',
+  '返':'返','還':'还','這':'这','進':'进','遠':'远','違':'违','連':'连','遲':'迟','迫':'迫','述':'述',
+  '迷':'迷','追':'追','退':'退','送':'送','逃':'逃','逆':'逆','透':'透','逐':'逐','途':'途','通':'通',
+  '逝':'逝','速':'速','造':'造','逢':'逢','週':'周','遊':'游','運':'运','過':'过','遍':'遍','遏':'遏',
+  '道':'道','達':'达','遙':'遥','遜':'逊','遞':'递','適':'适','遭':'遭','遮':'遮','遵':'遵','遷':'迁',
+  '選':'选','遺':'遗','避':'避','邁':'迈','邊':'边','邏':'逻','邑':'邑','那':'那','邦':'邦','邪':'邪',
+  '郵':'邮','郎':'郎','郡':'郡','部':'部','郭':'郭','都':'都','鄉':'乡','鄭':'郑','鄰':'邻','酒':'酒',
+  '配':'配','酌':'酌','醒':'醒','醜':'丑','醫':'医','釀':'酿','釋':'释','里':'里','重':'重','野':'野',
+  '量':'量','釐':'厘','金':'金','針':'针','釘':'钉','釣':'钓','鈍':'钝','鈴':'铃','銀':'银','銅':'铜',
+  '銘':'铭','鋒':'锋','鋼':'钢','錄':'录','錢':'钱','錦':'锦','錫':'锡','錯':'错','鍊':'链','鍵':'键',
+  '鍾':'钟','鎖':'锁','鎮':'镇','鏡':'镜','鐘':'钟','鐵':'铁','鑄':'铸','鑑':'鉴','鑽':'钻','長':'长',
+  '門':'门','閃':'闪','閉':'闭','開':'开','閒':'闲','間':'间','聞':'闻','閣':'阁','閱':'阅','闊':'阔',
+  '關':'关','闢':'辟','防':'防','阻':'阻','阿':'阿','陀':'陀','附':'附','降':'降','限':'限','院':'院',
+  '陣':'阵','除':'除','陪':'陪','陰':'阴','陳':'陈','陵':'陵','陶':'陶','陷':'陷','陸':'陆','陽':'阳',
+  '隆':'隆','隊':'队','階':'阶','隔':'隔','際':'际','障':'障','隱':'隐','鄰':'邻','隨':'随','險':'险',
+  '隻':'只','雄':'雄','雅':'雅','集':'集','雇':'雇','雙':'双','雜':'杂','雞':'鸡','離':'离','難':'难',
+  '雨':'雨','雪':'雪','雲':'云','零':'零','雷':'雷','電':'电','需':'需','震':'震','霖':'霖','霜':'霜',
+  '霞':'霞','霧':'雾','露':'露','霸':'霸','靈':'灵','青':'青','靖':'靖','靜':'静','非':'非','靠':'靠',
+  '面':'面','革':'革','鞋':'鞋','鞏':'巩','韓':'韩','音':'音','韻':'韵','響':'响','頁':'页','頂':'顶',
+  '項':'项','順':'顺','須':'须','預':'预','頑':'顽','頒':'颁','頓':'顿','頗':'颇','領':'领','頭':'头',
+  '頻':'频','顆':'颗','題':'题','額':'额','顏':'颜','願':'愿','顛':'颠','類':'类','顧':'顾','顯':'显',
+  '風':'风','飄':'飘','飛':'飞','食':'食','飢':'饥','飯':'饭','飲':'饮','飽':'饱','飾':'饰','養':'养',
+  '餐':'餐','餘':'余','館':'馆','首':'首','香':'香','馬':'马','馳':'驰','驅':'驱','駐':'驻','駕':'驾',
+  '駛':'驶','駝':'驼','駭':'骇','駱':'骆','騎':'骑','騙':'骗','騰':'腾','騷':'骚','驗':'验','驚':'惊',
+  '驟':'骤','骨':'骨','體':'体','高':'高','髮':'发','鬆':'松','鬥':'斗','鬧':'闹','鬱':'郁','鬼':'鬼',
+  '魂':'魂','魅':'魅','魔':'魔','魚':'鱼','魯':'鲁','鮮':'鲜','鳥':'鸟','鳳':'凤','鳴':'鸣','鴉':'鸦',
+  '鴨':'鸭','鴻':'鸿','鴿':'鸽','鵝':'鹅','鶴':'鹤','鷹':'鹰','鹽':'盐','鹿':'鹿','麗':'丽','麥':'麦',
+  '麵':'面','麻':'麻','麼':'么','黃':'黄','黎':'黎','黑':'黑','默':'默','點':'点','黨':'党','黯':'黯',
+  '鼓':'鼓','鼠':'鼠','鼻':'鼻','齊':'齐','齋':'斋','齒':'齿','齡':'龄','龍':'龙','龐':'庞','龜':'龟',
+  '榨':'榨','壓':'压','釀':'酿','壺':'壶','壇':'坛','捨':'舍','棄':'弃','祂':'他','祢':'你','禰':'你',
+  '擔':'担','數':'数','嚴':'严','決':'决','勵':'励','執':'执','條':'条','圖':'图','擴':'扩','據':'据',
+  '殘':'残','帳':'帐','營':'营','殺':'杀','場':'场','濕':'湿','機':'机','毀':'毁','壞':'坏','凱':'凯',
+  '協':'协','參':'参','濫':'滥','劇':'剧','楊':'杨','區':'区','勳':'勋','勸':'劝','叢':'丛','塊':'块',
+  '層':'层','師':'师','幣':'币','戀':'恋','戲':'戏','擠':'挤','擬':'拟','攝':'摄','攢':'攒','暉':'晖',
+  '構':'构','樓':'楼','檢':'检','沖':'冲','淺':'浅','減':'减','湯':'汤','漁':'渔','漢':'汉','潛':'潜',
+  '濁':'浊','濃':'浓','濟':'济','圍':'围','園':'园','奪':'夺','學':'学','實':'实','對':'对','寬':'宽'
 };
 
 export function toSimplified(str) {
@@ -44,6 +138,83 @@ function normalizeMatchKey(str) {
  * Entries with `artistHint` require artist match when the title is a short common word (like "Praise").
  */
 const WORSHIP_CHORD_BANK = [
+  {
+    aliases: ['我的生命献给你', 'iwillofferyoumylife'],
+    title: '我的生命献给你 (I Will Offer You My Life)',
+    artist: '赞美之泉',
+    originalKey: 'A',
+    tempo: '66 BPM',
+    content: `[Verse]
+[A]献上生命 [E/G#]给最爱的[F#m]耶稣
+[D]完全顺服 [D/E]完全[A]降服 [A/C#]
+[D]因你恩典 [D/E]使我得以[A]事奉[E/G#]你 [F#m]
+[Bm]你的选召 [Esus4]没有怀疑 [E]
+
+[Chorus]
+[A]我的生命献给你 [E/G#]背起十架[F#m]跟随你
+[D]愿你的荣耀 彰显在我[E]生命
+[A]我的心不要忘记 [E/G#]你如何为我[F#m]舍命
+[D]耶稣我爱你 [D/E]喜乐地[A]跟随你
+
+[Bridge]
+[D]赐给我 [E/D]属于你的梦想
+[C#m]带下你国度 [F#m]如在[E/G#]天上
+[A]赐给[A/C#]我 [D]奔跑不倦的[E/D]力量
+[G]如鹰展翅 [E]上腾翱翔`
+  },
+  {
+    aliases: ['新酒', 'anggurbaru'],
+    artistHint: '约书亚',
+    title: '新酒 (Anggur Baru)',
+    artist: '约书亚乐团',
+    originalKey: 'F',
+    tempo: '156 BPM',
+    content: `[Verse]
+[F]我感觉主恩膏充满我们中间
+[Bb]神的圣灵[F]正在运行 [Gm7]带下医治的[C]恩典
+[F]我看见主圣灵正浇灌众教会
+[Bb]兴起他所拣选[C]荣耀[F]子民
+
+[Pre-Chorus]
+[Bb]今天是[C/Bb]主所命定的[Am7]日子 [Dm7]
+[Gm7]自由的[C]时刻已[F]来到
+[Db]罪的锁链[Eb/Db]他完全都[Cm7]断开 [Fm7]
+[Bbm]来欢呼[Gm7]赞美他[C]圣名
+
+[Chorus]
+[F]新酒浇灌 [Dm7]带下新鲜恩膏
+[Gm7]说不尽的喜乐 [Eb]充满[C]我
+[F]新油流下 [Dm7]带出大能恩膏
+[Gm7]来宣扬我主 [C]荣耀[F]彰显`
+  },
+  {
+    aliases: ['新酒', 'newwine'],
+    artistHint: 'hillsong',
+    title: '新酒·器皿 (New Wine)',
+    artist: 'Hillsong 华语',
+    originalKey: 'G',
+    tempo: '77 BPM',
+    content: `[Verse]
+[G]轻轻搅碎 [C]慢慢榨取
+[Em]你在酿造 [C]新[G]酒
+[G]在土壤里 [C]我已降服
+[Em]你在开垦 [C]新[G]土
+
+[Pre-Chorus]
+[C]我愿顺服你 [Em]和你温柔[D]双手
+[G/B]我要[C]信靠你 [Em]无需全都[D]参透
+
+[Chorus]
+[G]让我做你器皿 [C]让我做馨香活祭
+[Em]让我生命成就 [C]神你的[G]心意
+[G]我已抛下所有 [C]但你赐给我一切
+[Em]生命因耶稣 [C]新酒满[G]溢
+
+[Bridge]
+[G/B]当新酒[C]流淌 [Em]就有新[D]力量
+[G/B]就有新[C]自由 [Em]你国度[D]降临
+[G/B]放下旧日[C]所爱 [Em]新火已由[D]我来承载`
+  },
   {
     aliases: ['praise'],
     artistHint: 'elevation',
@@ -958,35 +1129,373 @@ function mergeShortEnglishCaptionLines(lines) {
   return merged;
 }
 
+// Protected 2–4 char Chinese worship & common words that must NEVER be split mid-word by chords or line wraps
+const PROTECTED_ZH_WORDS = [
+  '耶和华', '哈利路亚', '以马内利', '十字架', '避难所', '喜乐地', '每一天', '全能神', '主耶稣',
+  '耶稣', '基督', '上帝', '天父', '圣灵', '阿们', '和散那', '十架', '恩典', '荣耀', '赞美', '敬拜',
+  '歌唱', '欢呼', '高举', '彰显', '忘记', '舍命', '跟随', '生命', '力量', '平安', '喜乐', '信心',
+  '盼望', '慈爱', '信实', '祝福', '感谢', '奉献', '祷告', '医治', '释放', '得胜', '复兴', '救主',
+  '君王', '宝座', '国度', '圣洁', '圣名', '全能', '永恒', '永远', '我们', '你们', '他们', '自己',
+  '世界', '一切', '充满', '降临', '浇灌', '展翅', '上腾', '翱翔', '奔跑', '不倦', '梦想', '顺服',
+  '降服', '选召', '怀疑', '背起', '属于', '天上', '地上', '天使', '万民', '万国', '万族', '万邦',
+  '全地', '宇宙', '穹苍', '晨星', '太阳', '高山', '深谷', '幽谷', '旷野', '沙漠', '活水', '涌流',
+  '泉源', '江河', '海洋', '风暴', '黑暗', '光明', '光芒', '照亮', '温暖', '怀抱', '双手', '双膝',
+  '跪拜', '俯伏', '抬头', '仰望', '依靠', '倚靠', '信靠', '相信', '交托', '摆上', '献上', '回应',
+  '呼召', '呼求', '渴慕', '寻求', '遇见', '看见', '听见', '知道', '明白', '认识', '经历', '见证',
+  '宣告', '宣扬', '传扬', '颂扬', '称颂', '称谢', '尊崇', '尊贵', '权柄', '大能', '能力', '奇迹',
+  '神迹', '应许', '约定', '盟约', '救赎', '赦免', '饶恕', '洁净', '更新', '改变', '创造', '塑造',
+  '带领', '引导', '保护', '看顾', '保守', '陪伴', '同行', '同在', '恩膏', '火热', '点燃', '兴起',
+  '破碎', '软弱', '刚强', '勇敢', '坚强', '坚定', '安稳', '安静', '安息', '安慰', '擦干', '眼泪',
+  '泪水', '忧伤', '痛苦', '重担', '捆绑', '自由', '真理', '道路', '脚步', '方向', '明天', '今天',
+  '每天', '一生', '今生', '直到', '从此', '不再', '不能', '不要', '没有', '因为', '所以', '虽然',
+  '但是', '无论', '只要', '唯有', '单单', '完全', '深深', '轻轻', '紧紧', '大大', '不停', '不断',
+  '重新', '再次', '已经', '将要', '成为', '得以', '事奉', '服事', '服侍', '最爱', '亲爱', '宝贵',
+  '美丽', '美好', '奇妙', '伟大', '配得', '值得', '给我', '为你', '爱我', '爱你', '救我', '主啊',
+  '神啊', '父啊', '我神', '我主', '我心', '我灵', '我口', '我手', '灵魂', '心灵', '内心', '心肠',
+  '肉体', '罪恶', '仇敌', '权势', '坟墓', '复活', '羔羊', '牧者', '磐石', '盾牌', '高台', '旌旗',
+  '祭坛', '冠冕', '天堂', '天家', '家园', '教会', '世代', '子民', '儿女', '朋友', '弟兄', '姐妹',
+  '新酒', '器皿', '压榨', '榨取', '炼净', '精金', '新事', '成就', '唱歌', '跳舞', '拍手', '倾倒',
+  '满溢', '流淌', '等候', '静候', '仰慕', '爱慕', '温柔', '怜悯', '宽恕', '饶恕', '公义', '圣善',
+  '清晨', '黑夜', '白昼', '夜晚', '早晨', '星宿', '彩虹', '翅膀', '风浪', '雨水', '春雨', '秋雨',
+  '干涸', '荒芜', '丰盛', '丰富', '恩惠', '怜恤', '良善', '奇妙', '作为', '奇事', '救恩', '福音',
+  '平安', '兴盛', '荣耀', '尊荣', '赞叹', '惊叹', '感动', '触摸', '医治', '缠裹', '坚固', '建立',
+  '恢复', '倒塌', '破口', '谦卑', '回转', '悔改', '渴望', '期盼', '盼望', '落空', '纵然', '前路',
+  '迷茫', '失望', '困难', '艰难', '患难', '试炼', '考验', '熬炼', '得力', '重新', '行走', '站立',
+  '争战', '胜利', '凯歌', '欢欣', '快乐', '微笑', '原谅', '包容', '接纳', '扶持', '拥抱', '肩膀',
+  '扛起', '所有', '地方', '绽放', '光芒', '地方', '永远', '永恒', '时常', '时时', '大声', '齐来',
+  '所造', '万物', '苏醒', '超越', '时空', '覆盖', '地极', '洋海', '大浪', '众水', '声音', '胜过',
+  '拯救', '我的', '你的', '他的', '她的', '它的', '这个', '那个', '一切', '所有', '任何', '什么',
+  '进入', '来到', '存在', '开启', '珍惜', '拥有', '供应', '分享', '领受', '圣经', '卸下', '主义', '完美'
+];
+
+const NO_SPLIT_BEFORE_ZH = new Set([...'的地得了着过们中里上下前后啊呀呢吗吧哦喔啦嘛']);
+const NO_SPLIT_AFTER_ZH = new Set([...'不最很更太真好每一这那被把向在从为给让使将对与和及乃']);
+
+/**
+ * Find the safest, most natural split index in a line (never cutting inside English words or protected Chinese words).
+ * Returns -1 if no clean split index is found.
+ */
+function findSafeSplitIndex(line, minRatio = 0.28, maxRatio = 0.74) {
+  const len = line.length;
+  const minIdx = Math.max(2, Math.floor(len * minRatio));
+  const maxIdx = Math.min(len - 2, Math.ceil(len * maxRatio));
+  if (minIdx > maxIdx) return -1;
+  const mid = len / 2;
+  const hasZh = /[\u4e00-\u9fff]/.test(line);
+
+  // 1. Punctuation boundary closest to midpoint
+  let bestPunct = -1;
+  let bestPunctDist = Infinity;
+  for (let i = minIdx; i <= maxIdx; i++) {
+    if (/[，,、；;。！？!?]/.test(line[i - 1])) {
+      let target = i;
+      while (target < len - 1 && line[target] === ' ') target++;
+      const d = Math.abs(target - mid);
+      if (target >= minIdx && target <= maxIdx && d < bestPunctDist) {
+        bestPunctDist = d;
+        bestPunct = target;
+      }
+    }
+  }
+  if (bestPunct !== -1) return bestPunct;
+
+  // 2. Space boundary closest to midpoint (applies to BOTH Chinese spaced phrases and English!)
+  let bestSpace = -1;
+  let bestSpaceDist = Infinity;
+  for (let i = minIdx; i <= maxIdx; i++) {
+    if (line[i - 1] === ' ' && line[i] !== ' ') {
+      const d = Math.abs(i - mid);
+      if (d < bestSpaceDist) {
+        bestSpaceDist = d;
+        bestSpace = i;
+      }
+    }
+  }
+  if (bestSpace !== -1) return bestSpace;
+
+  // For non-Chinese (English) lines with no punctuation or space in range, NEVER cut mid-word
+  if (!hasZh) return -1;
+
+  // 3. Chinese line with no spaces/punctuation: avoid cutting inside protected words or across English words
+  const blocked = new Set();
+  for (const w of PROTECTED_ZH_WORDS) {
+    let pos = line.indexOf(w);
+    while (pos !== -1) {
+      for (let k = pos + 1; k < pos + w.length; k++) blocked.add(k);
+      pos = line.indexOf(w, pos + 1);
+    }
+  }
+  // Never cut inside contiguous ASCII/English word or between punctuation and its preceding char
+  for (let i = 1; i < len; i++) {
+    if (/[A-Za-z0-9'’]/.test(line[i - 1]) && /[A-Za-z0-9'’]/.test(line[i])) blocked.add(i);
+    if (NO_SPLIT_BEFORE_ZH.has(line[i])) blocked.add(i);
+    if (NO_SPLIT_AFTER_ZH.has(line[i - 1])) blocked.add(i);
+  }
+
+  let bestSafe = -1;
+  let bestSafeDist = Infinity;
+  for (let i = minIdx; i <= maxIdx; i++) {
+    if (blocked.has(i)) continue;
+    const d = Math.abs(i - mid);
+    if (d < bestSafeDist) {
+      bestSafeDist = d;
+      bestSafe = i;
+    }
+  }
+  return bestSafe;
+}
+
+/**
+ * Split overly long run-on lyric lines into clean, balanced, singable stage lines (<= 24 chars for Chinese, <= 60 for English).
+ */
+function splitLongLyricLine(rawLine) {
+  const line = String(rawLine || '').replace(/\u3000/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!line) return [];
+  const hasZh = /[\u4e00-\u9fff]/.test(line);
+  const maxLen = hasZh ? 24 : 60;
+  if (line.length <= maxLen) return [line];
+
+  // Tokenize by spaces or Chinese punctuation while preserving punctuation at end of phrase
+  const rawTokens = [];
+  if (hasZh) {
+    const parts = line.split(/(?<=[，,、；;。！？!?])\s*|\s+/).map((p) => p.trim()).filter(Boolean);
+    for (const p of parts) {
+      if (p.length <= maxLen) {
+        rawTokens.push(p);
+      } else {
+        // Recursively split an unusually long unspaced Chinese clause at safe word boundaries
+        let rem = p;
+        while (rem.length > maxLen) {
+          const cut = findSafeSplitIndex(rem, 0.32, 0.68);
+          if (cut <= 0) break;
+          rawTokens.push(rem.slice(0, cut).trim());
+          rem = rem.slice(cut).trim();
+        }
+        if (rem) rawTokens.push(rem);
+      }
+    }
+  } else {
+    const parts = line.split(/(?<=[,;!?])\s+/).map((p) => p.trim()).filter(Boolean);
+    for (const p of parts) {
+      if (p.length <= maxLen) {
+        rawTokens.push(p);
+      } else {
+        let rem = p;
+        while (rem.length > maxLen) {
+          const cut = findSafeSplitIndex(rem, 0.30, 0.70);
+          if (cut <= 0) break;
+          rawTokens.push(rem.slice(0, cut).trim());
+          rem = rem.slice(cut).trim();
+        }
+        if (rem) rawTokens.push(rem);
+      }
+    }
+  }
+
+  if (rawTokens.length <= 1) return [line];
+
+  // Pack tokens cleanly into balanced lines (for Chinese spaced phrases, prefer 2 balanced phrases per line, max 20 chars)
+  const targetMax = hasZh ? 19 : 56;
+  const packed = [];
+  let current = rawTokens[0];
+  let phraseCount = 1;
+  for (let i = 1; i < rawTokens.length; i++) {
+    const next = rawTokens[i];
+    const sep = /[，,、；;。！？!?]$/.test(current) ? '' : ' ';
+    const candidate = `${current}${sep}${next}`;
+    // Allow combining a short 2-3 char continuation (e.g. 尊贵 权柄) up to 3 phrases if <= 17 chars,
+    // otherwise keep crisp 2-phrase rhythm (10-19 chars) so lines stay rhythmic and balanced on stage!
+    const allowMerge = hasZh
+      ? (candidate.length <= targetMax && (phraseCount < 2 || (next.length <= 3 && candidate.length <= 17)))
+      : (candidate.length <= targetMax);
+    if (allowMerge) {
+      current = candidate;
+      phraseCount++;
+    } else {
+      packed.push(current);
+      current = next;
+      phraseCount = 1;
+    }
+  }
+  if (current) packed.push(current);
+
+  // Merge tiny orphan last line (<= 4 Chinese chars) into previous line if combined <= 24 chars
+  if (hasZh && packed.length >= 2 && packed[packed.length - 1].length <= 4) {
+    const prev = packed[packed.length - 2];
+    const last = packed[packed.length - 1];
+    if (prev.length + 1 + last.length <= 24) {
+      packed[packed.length - 2] = `${prev} ${last}`;
+      packed.pop();
+    }
+  }
+
+  return packed;
+}
+
+/**
+ * Segment a flat list of short lyric lines (from synced LRCLIB lyrics with no blank lines)
+ * into logical stanzas by detecting repeated Chorus blocks or balanced 4-line verses.
+ */
+function segmentFlatLyricsIntoStanzas(lines, normLineKey) {
+  const n = lines.length;
+  if (n < 8) return [lines];
+
+  const keys = lines.map(normLineKey);
+
+  // Search for the strongest repeated non-overlapping multi-line block (size 2..6 lines)
+  let bestMatch = null;
+  for (let size = Math.min(6, Math.floor(n / 2)); size >= 2; size--) {
+    for (let start = 0; start <= n - size * 2; start++) {
+      const sig = keys.slice(start, start + size).join('|');
+      if (!sig || keys.slice(start, start + size).some((k) => !k)) continue;
+      const occurrences = [start];
+      let scan = start + size;
+      while (scan <= n - size) {
+        if (keys.slice(scan, scan + size).join('|') === sig) {
+          occurrences.push(scan);
+          scan += size;
+        } else {
+          scan++;
+        }
+      }
+      if (occurrences.length >= 2) {
+        const score = size * 10 + occurrences.length * 6;
+        if (!bestMatch || score > bestMatch.score) {
+          bestMatch = { size, occurrences, score };
+        }
+      }
+    }
+  }
+
+  const chunkStretch = (slice) => {
+    if (slice.length <= 6) return slice.length > 0 ? [slice] : [];
+    const chunks = [];
+    let i = 0;
+    while (i < slice.length) {
+      const rem = slice.length - i;
+      if (rem <= 6) {
+        chunks.push(slice.slice(i));
+        break;
+      }
+      if (rem === 7) {
+        chunks.push(slice.slice(i, i + 4), slice.slice(i + 4));
+        break;
+      }
+      chunks.push(slice.slice(i, i + 4));
+      i += 4;
+    }
+    return chunks;
+  };
+
+  if (bestMatch) {
+    const stanzas = [];
+    let cursor = 0;
+    for (const occStart of bestMatch.occurrences) {
+      if (occStart > cursor) {
+        stanzas.push(...chunkStretch(lines.slice(cursor, occStart)));
+      }
+      stanzas.push(lines.slice(occStart, occStart + bestMatch.size));
+      cursor = occStart + bestMatch.size;
+    }
+    if (cursor < n) {
+      stanzas.push(...chunkStretch(lines.slice(cursor)));
+    }
+    return stanzas.filter((s) => s.length > 0);
+  }
+
+  // No exact repeated block: divide cleanly into balanced 4-line stanzas
+  return chunkStretch(lines);
+}
+
 /**
  * Smartly classify paragraphs into authentic Intro / Verse / Pre-Chorus / Chorus / Bridge
  * using REPETITION FREQUENCY analysis (so non-chorus paragraphs are NEVER mislabeled as Chorus!),
  * and deduplicate repeated sections cleanly.
  */
 export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoPlaceStarterChords = true) {
-  const clean = toSimplified(String(rawLyrics || '').replace(/\r\n/g, '\n')).trim();
+  const clean = toSimplified(
+    String(rawLyrics || '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[\u2028\u2029]/g, '\n')
+      .replace(/\u3000/g, ' ')
+      .replace(/—{4,}|-{5,}|={5,}|_{5,}/g, '\n\n')
+  ).trim();
   if (!clean) return '';
 
   const normLineKey = (s) =>
     s.toLowerCase().replace(/[\s，,。\.！!？?、；;：:'"“”‘’()（）\[\]【】《》\-—~·]/g, '');
 
-  const rawParagraphs = clean
+  const SECTION_HEADER_RE = /^[\[(（【]?(verse|chorus|bridge|pre-chorus|intro|outro|interlude|ending|tag|coda|主歌|副歌|桥段|前奏|间奏|尾奏|导歌|副歌前)\s*\d*[\])）】]?[:：]?$/i;
+  const CREDIT_LINE_RE = /^(作[词曲编]|词曲|编曲|演唱|主唱|专辑|翻译|制作|和声|吉他|钢琴)\s*[:：]/;
+
+  // Insert blank line around any explicit section header or (间奏) cue so single-\n sources split cleanly
+  const withHeaderBreaks = clean.replace(
+    /\n(\s*[\[(（【]?(?:verse|chorus|bridge|pre-chorus|intro|outro|interlude|主歌|副歌|桥段|前奏|间奏|尾奏|导歌)\s*\d*[\])）】]?[:：]?\s*)\n/gi,
+    '\n\n$1\n\n'
+  );
+
+  let rawParagraphs = withHeaderBreaks
     .split(/\n\s*\n+/)
     .map((p) =>
       p
         .split('\n')
-        .map((l) => cleanLiveAdLibs(l))
-        .filter(
-          (line) =>
-            line.length > 0 &&
-            !/^\[?(verse|chorus|bridge|pre-chorus|intro|outro|interlude|主歌|副歌|桥段|前奏|间奏|尾奏)\s*\d*\]?[:：]?$/i.test(line)
-        )
+        .map((l) => cleanLiveAdLibs(l).replace(/\s+/g, ' ').trim())
+        .filter((line) => line.length > 0 && !SECTION_HEADER_RE.test(line) && !CREDIT_LINE_RE.test(line))
     )
     .filter((lines) => lines.length > 0);
 
   if (rawParagraphs.length === 0) return '';
 
-  // Step 1: Collapse immediate repeated lines inside each paragraph & merge broken short caption lines
+  // Recover distinct stanzas when source had NO blank lines (single-\n collapsed format)
+  if (rawParagraphs.length === 1) {
+    const onlyLines = rawParagraphs[0];
+    const avgLen = onlyLines.reduce((acc, l) => acc + l.length, 0) / onlyLines.length;
+    const longCount = onlyLines.filter((l) => l.length >= 28).length;
+
+    if (onlyLines.length >= 2 && onlyLines.length <= 8 && (avgLen >= 25 || longCount >= 2)) {
+      // Format A: One stanza per line (common in SOP Album 30/31 & compressed chord books)
+      // Group consecutive short lines (<= 24 chars) as one stanza; treat each long stanza line (>= 26 chars) as its own stanza
+      const grouped = [];
+      let shortBuf = [];
+      for (const l of onlyLines) {
+        if (l.length >= 26) {
+          if (shortBuf.length > 0) {
+            grouped.push(shortBuf);
+            shortBuf = [];
+          }
+          grouped.push([l]);
+        } else {
+          shortBuf.push(l);
+          if (shortBuf.length >= 4) {
+            grouped.push(shortBuf);
+            shortBuf = [];
+          }
+        }
+      }
+      if (shortBuf.length > 0) grouped.push(shortBuf);
+      rawParagraphs = grouped;
+    } else if (onlyLines.length >= 8) {
+      // Format B: Flat LRCLIB synced-lyrics lines with no blank line breaks
+      rawParagraphs = segmentFlatLyricsIntoStanzas(onlyLines, normLineKey);
+    }
+  }
+
+  // Split overly long run-on lines inside every stanza, and subdivide any mega-paragraph (>= 10 lines)
+  const expandedParagraphs = [];
+  for (const para of rawParagraphs) {
+    const splitLines = [];
+    for (const l of para) {
+      splitLines.push(...splitLongLyricLine(l));
+    }
+    if (splitLines.length >= 10) {
+      expandedParagraphs.push(...segmentFlatLyricsIntoStanzas(splitLines, normLineKey));
+    } else if (splitLines.length > 0) {
+      expandedParagraphs.push(splitLines);
+    }
+  }
+  rawParagraphs = expandedParagraphs;
+
+  // Step 1: Collapse immediate repeated lines inside each paragraph & merge broken short English caption lines
   const processedParas = rawParagraphs.map((lines) => {
     const deduped = [...lines];
     let changed = true;
@@ -1017,16 +1526,27 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
     return { lines: merged, sig };
   }).filter((p) => p.lines.length > 0 && p.sig);
 
-  // Step 2: Fuzzy-group identical or near-identical live repeats (similarity >= 0.68)
+  // Step 2: Fuzzy-group identical or near-identical live repeats (similarity >= 0.72),
+  // NEVER allowing a shorter repeated ending tag to overwrite and truncate a full stanza!
   const uniqueParas = [];
   processedParas.forEach((p, idx) => {
     const flatSig = p.sig.replace(/\n/g, '');
-    const existing = uniqueParas.find((u) => paragraphSimilarity(u.flatSig, flatSig) >= 0.68);
+    const existing = uniqueParas.find((u) => {
+      // Exact or near-exact repeat
+      if (u.flatSig === flatSig) return true;
+      // Shorter repeated ending tag already contained inside an existing stanza -> count & skip without truncating!
+      if (flatSig.length >= 12 && u.flatSig.includes(flatSig)) return true;
+      // If new paragraph contains existing completely and is substantially longer, merge & upgrade to the fuller stanza
+      if (u.flatSig.length >= 12 && flatSig.includes(u.flatSig)) return true;
+      return paragraphSimilarity(u.flatSig, flatSig) >= 0.72;
+    });
     if (existing) {
       existing.count += 1;
-      // Keep the cleaner, more concise version if almost identical
-      if (p.lines.length < existing.lines.length && p.lines.length >= 2) {
+      // Only upgrade existing if new paragraph is strictly a superset (never truncate a full verse with a 2-line tag!)
+      if (flatSig.includes(existing.flatSig) && flatSig.length > existing.flatSig.length * 1.15) {
         existing.lines = p.lines;
+        existing.sig = p.sig;
+        existing.flatSig = flatSig;
       }
       return;
     }
@@ -1059,7 +1579,6 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
   }
 
   // Assign accurate labels to each unique paragraph (ONLY ONE Chorus!)
-  let verseNum = 0;
   const labeledSections = uniqueParas.map((p, idx) => {
     if (idx === chorusIdx) {
       return { label: 'Chorus', kind: 'chorus', lines: p.lines };
@@ -1076,13 +1595,20 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
     if (idx === uniqueParas.length - 1 && chorusIdx >= 0 && idx > chorusIdx && uniqueParas.length >= 3) {
       return { label: 'Bridge', kind: 'bridge', lines: p.lines };
     }
-    verseNum++;
-    return {
-      label: uniqueParas.length >= 4 ? `Verse ${verseNum}` : 'Verse',
-      kind: 'verse',
-      lines: p.lines
-    };
+    return { label: 'Verse', kind: 'verse', lines: p.lines };
   });
+
+  // Number Verse 1 / Verse 2 cleanly whenever there are 2+ Verse sections
+  const totalVerses = labeledSections.filter((s) => s.kind === 'verse').length;
+  if (totalVerses >= 2) {
+    let vIdx = 0;
+    for (const s of labeledSections) {
+      if (s.kind === 'verse') {
+        vIdx++;
+        s.label = `Verse ${vIdx}`;
+      }
+    }
+  }
 
   // Base diatonic worship progression templates in Key of G (auto-transposed to targetKey)
   const keyNorm = normalizeKey(targetKey);
@@ -1110,17 +1636,24 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
     if (!autoPlaceStarterChords) return line;
     if (/\[[A-G][#b]?[^\]]*\]/.test(line)) return line;
 
-    const punctIdx = line.search(/[，,、；;]/);
-    if (punctIdx >= 2 && punctIdx < line.length - 2) {
-      return `[${c1}]${line.slice(0, punctIdx + 1)}[${c2}]${line.slice(punctIdx + 1).trimStart()}`;
+    const trimmed = line.replace(/\u3000/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!trimmed) return '';
+
+    const hasZh = /[\u4e00-\u9fff]/.test(trimmed);
+    const minTwoChordLen = hasZh ? 7 : 14;
+    if (trimmed.length < minTwoChordLen) {
+      return `[${c1}]${trimmed}`;
     }
-    const mid = Math.max(2, Math.floor(line.length / 2));
-    if (!/[\u4e00-\u9fff]/.test(line)) {
-      const spaceAfter = line.indexOf(' ', mid);
-      const splitAt = spaceAfter > 0 ? spaceAfter + 1 : mid;
-      return `[${c1}]${line.slice(0, splitAt)}[${c2}]${line.slice(splitAt)}`;
+
+    const splitAt = findSafeSplitIndex(trimmed, 0.25, 0.78);
+    if (splitAt > 0 && splitAt < trimmed.length) {
+      const left = trimmed.slice(0, splitAt);
+      const right = trimmed.slice(splitAt).trimStart();
+      if (left.trim() && right) {
+        return `[${c1}]${left}[${c2}]${right}`;
+      }
     }
-    return `[${c1}]${line.slice(0, mid)}[${c2}]${line.slice(mid)}`;
+    return `[${c1}]${trimmed}`;
   }
 
   const out = [];
