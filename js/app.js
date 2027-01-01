@@ -17,6 +17,7 @@ import {
 } from './youtube.js';
 import {
   ADMIN_EMAIL,
+  PUBLIC_APP_URL,
   isAdminUser,
   loginWithGoogle,
   consumeRedirectLogin,
@@ -34,10 +35,14 @@ import {
   adminPermanentlyDeleteSong,
   saveSetlistConfigToCloud,
   seedCloudSongsIfEmpty,
+  subscribeJointEvents,
+  saveJointEventToCloud,
+  deleteJointEventFromCloud,
   submitEditPermissionRequest,
   sendAdminTestNotificationEmail,
   fetchEditRequestByUid,
   adminApproveEditor,
+  adminSetEditorRole,
   adminRejectRequest,
   adminRevokeEditor,
   buildApprovalUrls,
@@ -60,6 +65,7 @@ const STORAGE_KEYS = {
   LANG_CHOSEN: 'wc_lang_chosen_v1'
 };
 const REVIEW_SESSION_KEY = 'wc_pending_gmail_review_v1';
+const JOINT_EVENT_SESSION_KEY = 'wc_pending_joint_event_v1';
 
 // State
 const state = {
@@ -68,10 +74,13 @@ const state = {
   editingOwnProfile: false,
   isAdmin: false,
   isApprovedEditor: false,
+  editorRole: 'viewer', // 'viewer' | 'editor' | 'section_leader'
+  leaderSection: '', // '' | 'Chinese' | 'English' | 'Tamil'
   myEditRequest: null,
   allEditRequests: [],
   allApprovedEditors: [],
   allUsers: [],
+  userSectionCache: {}, // { [uid]: { section, name } } for Section Leader scoped approvals
   allPdfDownloads: [],
   pendingReviewTarget: null,
   youtubeVerifySession: null,
@@ -80,11 +89,20 @@ const state = {
   adminUserSearch: '',
   adminPdfSearch: '',
 
+  // Department Isolation & Dedicated Joint Worship Hub Mode
+  mode: 'normal', // 'normal' (isolated by activeSection) | 'joint' (Joint Worship Hub)
+  activeSection: 'Chinese', // 'Chinese' | 'English' | 'Tamil'
+  jointEvents: [],
+  activeJointEventId: null,
+  pendingJointEventId: null,
+  jointDeptFilter: 'ALL', // 'ALL' | 'Chinese' | 'English' | 'Tamil'
+  jointLangSectionFilter: 'ALL', // 'ALL' | 'zh' | 'en' | 'ta'
+
   songs: [],
   trashedSongs: [],
   setlist: [],
-  setlistKeys: {}, // Cloud broadcast keys per songId: { [songId]: 'F' }
-  setlistSortMode: 'custom', // 'custom' (worship flow) | 'alpha' (Chinese count -> Pinyin -> English A-Z)
+  setlistKeys: {}, // Cloud broadcast keys per songId for Normal activeSection
+  setlistSortMode: 'custom', // 'custom' | 'alpha'
   songPrefs: {}, // Per-device: { [songId]: { transpose: number | null, capo: number } }
 
   // Stage tools runtime
@@ -99,7 +117,7 @@ const state = {
   bpmBeat: 0,
 
   ui: {
-    lang: 'zh', // 'zh' | 'en'
+    lang: 'zh', // 'zh' | 'en' | 'ta'
     currentSongId: null,
     activeTab: 'setlist', // 'setlist' | 'library'
     searchQuery: '',
@@ -112,10 +130,35 @@ const state = {
 };
 
 let unsubscribers = [];
+let leaderUnsubscribers = [];
+let setlistUnsub = null;
 let sessionActive = false;
+
+function isSectionLeader() {
+  return Boolean(
+    !state.isAdmin &&
+    state.isApprovedEditor &&
+    state.editorRole === 'section_leader' &&
+    ['Chinese', 'English', 'Tamil'].includes(state.leaderSection)
+  );
+}
 
 function canEditSongs() {
   return Boolean(state.isAdmin || state.isApprovedEditor);
+}
+
+function canOpenAdminPanel() {
+  return Boolean(state.isAdmin || isSectionLeader());
+}
+
+function canDeleteJointEvent() {
+  return Boolean(state.isAdmin || isSectionLeader());
+}
+
+function sectionFromProfile(profile) {
+  if (profile?.section === 'English') return 'English';
+  if (profile?.section === 'Tamil') return 'Tamil';
+  return 'Chinese';
 }
 
 // DOM Elements
@@ -128,6 +171,7 @@ const el = {
   langGate: document.getElementById('lang-gate'),
   btnChooseZh: document.getElementById('btn-choose-zh'),
   btnChooseEn: document.getElementById('btn-choose-en'),
+  btnChooseTa: document.getElementById('btn-choose-ta'),
 
   profileGate: document.getElementById('profile-gate'),
   profileGateTitle: document.getElementById('profile-gate-title'),
@@ -157,15 +201,34 @@ const el = {
 
   sidebar: document.getElementById('sidebar'),
   sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+  brandTitle: document.getElementById('brand-title'),
   brandSub: document.getElementById('brand-sub'),
   btnOpenSidebar: document.getElementById('btn-open-sidebar'),
   btnCloseSidebar: document.getElementById('btn-close-sidebar'),
+
+  btnToggleJointMode: document.getElementById('btn-toggle-joint-mode'),
+  adminSectionSwitcher: document.getElementById('admin-section-switcher'),
+  selectAdminSection: document.getElementById('select-admin-section'),
+
+  jointEventControls: document.getElementById('joint-event-controls'),
+  jointEventSelect: document.getElementById('joint-event-select'),
+  btnNewJointEvent: document.getElementById('btn-new-joint-event'),
+  btnEditJointEvent: document.getElementById('btn-edit-joint-event'),
+  btnShareJointEvent: document.getElementById('btn-share-joint-event'),
+
   tabSetlist: document.getElementById('tab-setlist'),
   tabLibrary: document.getElementById('tab-library'),
   tabSetlistLabel: document.getElementById('tab-setlist-label'),
   tabLibraryLabel: document.getElementById('tab-library-label'),
   setlistCount: document.getElementById('setlist-count'),
   libraryCount: document.getElementById('library-count'),
+
+  jointDeptFilter: document.getElementById('joint-dept-filter'),
+  deptPillAll: document.getElementById('dept-pill-all'),
+  deptPillZh: document.getElementById('dept-pill-zh'),
+  deptPillEn: document.getElementById('dept-pill-en'),
+  deptPillTa: document.getElementById('dept-pill-ta'),
+
   searchWrap: document.getElementById('search-wrap'),
   songSearch: document.getElementById('song-search'),
   setlistTools: document.getElementById('setlist-tools'),
@@ -185,6 +248,10 @@ const el = {
   adminManageLabel: document.getElementById('admin-manage-label'),
   adminPendingBadgeSidebar: document.getElementById('admin-pending-badge-sidebar'),
 
+  jointModeBanner: document.getElementById('joint-mode-banner'),
+  jointBannerInfo: document.getElementById('joint-banner-info'),
+  btnExitJointBanner: document.getElementById('btn-exit-joint-banner'),
+
   songTitle: document.getElementById('song-title'),
   btnBpmFlash: document.getElementById('btn-bpm-flash'),
   bpmText: document.getElementById('bpm-text'),
@@ -199,6 +266,7 @@ const el = {
   btnChordColor: document.getElementById('btn-chord-color'),
   btnDownloadPdf: document.getElementById('btn-download-pdf'),
   btnLangToggle: document.getElementById('btn-lang-toggle'),
+  btnHeaderJoint: document.getElementById('btn-header-joint'),
   btnOpenAdmin: document.getElementById('btn-open-admin'),
   adminHeaderLabel: document.getElementById('admin-header-label'),
   adminPendingBadge: document.getElementById('admin-pending-badge'),
@@ -214,6 +282,16 @@ const el = {
   labelCapo: document.getElementById('label-capo'),
   capoSelect: document.getElementById('capo-select'),
   keyStatusBadge: document.getElementById('key-status-badge'),
+
+  jointStageExtras: document.getElementById('joint-stage-extras'),
+  jointRosterDetails: document.getElementById('joint-roster-details'),
+  jointRosterSummary: document.getElementById('joint-roster-summary'),
+  jointRosterText: document.getElementById('joint-roster-text'),
+  jointCueBar: document.getElementById('joint-cue-bar'),
+  jointCueLabel: document.getElementById('joint-cue-label'),
+  jointCueText: document.getElementById('joint-cue-text'),
+  btnEditCue: document.getElementById('btn-edit-cue'),
+  jointLangFilter: document.getElementById('joint-lang-filter'),
 
   chordSheet: document.getElementById('chord-sheet'),
   sheetAttribution: document.getElementById('sheet-attribution'),
@@ -239,6 +317,7 @@ const el = {
   inputArtist: document.getElementById('input-artist'),
   inputKey: document.getElementById('input-key'),
   inputTempo: document.getElementById('input-tempo'),
+  inputSongSection: document.getElementById('input-song-section'),
   btnToggleSmart: document.getElementById('btn-toggle-smart'),
   smartImportPanel: document.getElementById('smart-import-panel'),
   inputTwoline: document.getElementById('input-twoline'),
@@ -271,6 +350,7 @@ const el = {
   linkMailtoAdmin: document.getElementById('link-mailto-admin'),
 
   adminModal: document.getElementById('admin-modal'),
+  adminModalTitle: document.getElementById('admin-modal-title'),
   btnCloseAdminModal: document.getElementById('btn-close-admin-modal'),
   adminTabApprovals: document.getElementById('admin-tab-approvals'),
   adminTabUsers: document.getElementById('admin-tab-users'),
@@ -303,6 +383,24 @@ const el = {
   gmailReviewActions: document.getElementById('gmail-review-actions'),
   btnGmailApprove: document.getElementById('btn-gmail-approve'),
   btnGmailReject: document.getElementById('btn-gmail-reject'),
+
+  jointEventModal: document.getElementById('joint-event-modal'),
+  jointEventModalTitle: document.getElementById('joint-event-modal-title'),
+  btnCloseJointModal: document.getElementById('btn-close-joint-modal'),
+  btnCancelJointModal: document.getElementById('btn-cancel-joint-modal'),
+  jointEventForm: document.getElementById('joint-event-form'),
+  editJointEventId: document.getElementById('edit-joint-event-id'),
+  inputEventTitle: document.getElementById('input-event-title'),
+  inputEventDate: document.getElementById('input-event-date'),
+  inputEventRoster: document.getElementById('input-event-roster'),
+  btnDeleteJointEvent: document.getElementById('btn-delete-joint-event'),
+
+  eventShareModal: document.getElementById('event-share-modal'),
+  btnCloseShareModal: document.getElementById('btn-close-share-modal'),
+  eventShareDesc: document.getElementById('event-share-desc'),
+  eventQrImg: document.getElementById('event-qr-img'),
+  eventShareUrl: document.getElementById('event-share-url'),
+  btnCopyEventUrl: document.getElementById('btn-copy-event-url'),
 
   toast: document.getElementById('toast')
 };
@@ -350,14 +448,36 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-// Capture Gmail ?review=...&uid=... BEFORE OAuth redirect can strip query params!
-function capturePendingReviewParams() {
+function getShortDeptTag(section) {
+  const lang = state.ui.lang;
+  if (section === 'English') return lang === 'zh' ? '英文部' : lang === 'ta' ? 'EN' : 'EN';
+  if (section === 'Tamil') return lang === 'zh' ? '淡米尔' : lang === 'ta' ? 'தமிழ்' : 'Tamil';
+  if (section === 'Joint') return lang === 'zh' ? '联合' : lang === 'ta' ? 'இணைந்த' : 'Joint';
+  return lang === 'zh' ? '中文部' : lang === 'ta' ? 'சீன' : 'CN';
+}
+
+// Capture ?review=...&uid=... AND ?jointEvent=... BEFORE OAuth redirect strips query params!
+function capturePendingUrlParams() {
   try {
     const params = new URLSearchParams(window.location.search);
     const review = params.get('review');
     const uid = params.get('uid') || '';
+    const jointEvent = params.get('jointEvent');
+    let dirty = false;
+
     if (review) {
       sessionStorage.setItem(REVIEW_SESSION_KEY, JSON.stringify({ review, uid }));
+      dirty = true;
+    }
+    if (jointEvent) {
+      sessionStorage.setItem(JOINT_EVENT_SESSION_KEY, jointEvent);
+      state.pendingJointEventId = jointEvent;
+      dirty = true;
+    } else {
+      const existing = sessionStorage.getItem(JOINT_EVENT_SESSION_KEY);
+      if (existing) state.pendingJointEventId = existing;
+    }
+    if (dirty) {
       const cleanUrl = `${window.location.origin}${window.location.pathname}`;
       window.history.replaceState({}, document.title, cleanUrl);
     }
@@ -373,7 +493,7 @@ function loadPersonalPrefs() {
 
     const savedUi = JSON.parse(safeGetStorage(STORAGE_KEYS.UI_PREFS) || 'null');
     if (savedUi && typeof savedUi === 'object') {
-      state.ui.lang = savedUi.lang === 'en' ? 'en' : 'zh';
+      state.ui.lang = ['zh', 'en', 'ta'].includes(savedUi.lang) ? savedUi.lang : 'zh';
       state.ui.fontSize = savedUi.fontSize || 20;
       state.ui.chordColor = savedUi.chordColor === 'cyan' ? 'cyan' : 'yellow';
       state.ui.themeMode = savedUi.themeMode === 'day' ? 'day' : 'night';
@@ -405,11 +525,35 @@ function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 3200);
+}
+
+// --- Department Isolation & Joint Mode Selectors ---
+
+function getActiveJointEvent() {
+  if (state.jointEvents.length === 0) return null;
+  if (state.activeJointEventId) {
+    const found = state.jointEvents.find((e) => e.id === state.activeJointEventId);
+    if (found) return found;
+  }
+  return state.jointEvents[0];
+}
+
+/**
+ * STRICT ISOLATION:
+ * - Normal mode: ONLY songs belonging to `state.activeSection`!
+ * - Joint Worship Hub: ALL departments' songs!
+ */
+function getVisibleSongs() {
+  if (state.mode === 'joint') {
+    return state.songs;
+  }
+  return state.songs.filter((s) => (s.section || 'Chinese') === state.activeSection);
 }
 
 function getCurrentSong() {
-  return state.songs.find((s) => s.id === state.ui.currentSongId) || null;
+  const pool = getVisibleSongs();
+  return pool.find((s) => s.id === state.ui.currentSongId) || null;
 }
 
 function getSongPref(songId) {
@@ -419,16 +563,14 @@ function getSongPref(songId) {
   return state.songPrefs[songId];
 }
 
-/**
- * Compute effective sounding key & semitone transpose for a song:
- * - If user explicitly transposed locally (`pref.transpose !== null`), honor personal transpose.
- * - Else if Worship Leader set a Weekly Sunday Broadcast Key (`state.setlistKeys[song.id]`), follow that!
- * - Else use the song's Original Key.
- */
 function getEffectiveSongKeys(song) {
   const pref = getSongPref(song.id);
   const origKey = normalizeKey(song.originalKey);
-  const broadcastKey = state.setlistKeys[song.id] ? normalizeKey(state.setlistKeys[song.id]) : null;
+  const activeEvt = state.mode === 'joint' ? getActiveJointEvent() : null;
+  const rawBroadcast = state.mode === 'joint'
+    ? activeEvt?.eventKeys?.[song.id]
+    : state.setlistKeys[song.id];
+  const broadcastKey = rawBroadcast ? normalizeKey(rawBroadcast) : null;
 
   let transposeSteps = 0;
   let usingBroadcast = false;
@@ -450,21 +592,85 @@ function getEffectiveSongKeys(song) {
 }
 
 function getOrderedSetlistSongs() {
-  const list = state.setlist
-    .map((songId) => state.songs.find((s) => s.id === songId))
-    .filter(Boolean);
+  if (state.mode === 'joint') {
+    const evt = getActiveJointEvent();
+    if (!evt) return [];
+    return (evt.songIds || [])
+      .map((songId) => state.songs.find((s) => s.id === songId))
+      .filter(Boolean);
+  }
+  const sectionSongs = getVisibleSongs();
+  const byId = new Map(sectionSongs.map((s) => [s.id, s]));
+  const list = state.setlist.map((songId) => byId.get(songId)).filter(Boolean);
   if (state.setlistSortMode === 'alpha') {
     return list.sort(compareWorshipSongs);
   }
-  return list; // 'custom' worship flow order!
+  return list;
 }
 
 function ensureCurrentSongSelected() {
   if (!getCurrentSong()) {
     const setlistSongs = getOrderedSetlistSongs();
-    const sortedAll = sortWorshipSongs(state.songs);
-    state.ui.currentSongId = setlistSongs[0]?.id || sortedAll[0]?.id || null;
+    const sortedPool = sortWorshipSongs(getVisibleSongs());
+    state.ui.currentSongId = setlistSongs[0]?.id || sortedPool[0]?.id || null;
   }
+}
+
+// --- Joint Mode Switcher ---
+function setAppMode(nextMode) {
+  stopAutoScroll();
+  stopBpmFlash();
+  state.mode = nextMode === 'joint' ? 'joint' : 'normal';
+  state.jointLangSectionFilter = 'ALL';
+
+  if (state.mode === 'joint') {
+    state.ui.activeTab = 'setlist';
+    if (!state.activeJointEventId && state.jointEvents.length > 0) {
+      state.activeJointEventId = state.jointEvents[0].id;
+    }
+    const evtSongs = getOrderedSetlistSongs();
+    if (evtSongs.length > 0) {
+      state.ui.currentSongId = evtSongs[0].id;
+    } else {
+      ensureCurrentSongSelected();
+    }
+  } else {
+    state.ui.activeTab = 'setlist';
+    ensureCurrentSongSelected();
+  }
+
+  saveUiPrefs();
+  el.sheetViewport.scrollTop = 0;
+  renderAll();
+}
+
+// --- Per-Section Setlist Subscription (cleanly swapped when department changes) ---
+function subscribeToActiveSectionSetlist() {
+  if (setlistUnsub) {
+    try { setlistUnsub(); } catch {}
+    setlistUnsub = null;
+  }
+  const targetSection = state.activeSection;
+  setlistUnsub = subscribeSetlistConfig(
+    targetSection,
+    (cfg) => {
+      if (state.activeSection !== targetSection) return;
+      if (cfg) {
+        state.setlist = cfg.songIds;
+        state.setlistKeys = cfg.setlistKeys || {};
+        state.setlistSortMode = cfg.sortMode === 'alpha' ? 'alpha' : 'custom';
+      } else {
+        state.setlist = targetSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
+        state.setlistKeys = {};
+        state.setlistSortMode = 'custom';
+      }
+      if (state.mode === 'normal') {
+        ensureCurrentSongSelected();
+        renderAll();
+      }
+    },
+    (err) => console.warn('Setlist snapshot error:', err)
+  );
 }
 
 // --- Stage Tools: Wake Lock, Auto-Scroll, Silent Visual BPM ---
@@ -478,9 +684,7 @@ async function acquireWakeLock() {
     state.wakeLockSentinel = await navigator.wakeLock.request('screen');
     state.wakeLockEnabled = true;
     state.wakeLockSentinel.addEventListener('release', () => {
-      if (!document.hidden) {
-        state.wakeLockSentinel = null;
-      }
+      if (!document.hidden) state.wakeLockSentinel = null;
     });
     applyUiPreferences();
     return true;
@@ -596,11 +800,23 @@ function closeSidebar() {
   el.sidebarBackdrop.classList.remove('open');
 }
 
+function clearLeaderSubscriptions() {
+  for (const unsub of leaderUnsubscribers) {
+    try { unsub(); } catch {}
+  }
+  leaderUnsubscribers = [];
+}
+
 function clearCloudSubscriptions() {
   for (const unsub of unsubscribers) {
     try { unsub(); } catch {}
   }
   unsubscribers = [];
+  clearLeaderSubscriptions();
+  if (setlistUnsub) {
+    try { setlistUnsub(); } catch {}
+    setlistUnsub = null;
+  }
   sessionActive = false;
   stopAutoScroll();
   stopBpmFlash();
@@ -617,36 +833,70 @@ function showOnlyGate(gateName) {
 }
 
 function applySingleLanguageToGates() {
-  const isEn = state.ui.lang === 'en';
-  document.documentElement.lang = isEn ? 'en' : 'zh-CN';
+  const lang = state.ui.lang;
+  document.documentElement.lang = lang === 'en' ? 'en' : lang === 'ta' ? 'ta' : 'zh-CN';
 
-  el.profileGateTitle.textContent = state.editingOwnProfile
-    ? (isEn ? 'Edit Your Profile' : '修改个人资料')
-    : (isEn ? 'Complete Your Profile' : '完善个人资料');
-  el.profileGateSub.textContent = state.editingOwnProfile
-    ? (isEn ? 'Update your display name or church section' : '更新您的名字或所属部门')
-    : (isEn ? 'Please fill in your details to enter the songbook' : '首次登录请填写以下信息后即可进入歌库');
-
-  el.labelProfileName.textContent = isEn ? 'Name *' : '名字 *';
-  el.inputProfileName.placeholder = isEn ? 'Enter your name' : '请输入您的名字';
-  el.labelProfileSection.textContent = isEn ? 'Section *' : '部门 *';
-  el.secOptChinese.textContent = isEn ? 'Chinese' : '中文部';
-  el.secOptEnglish.textContent = isEn ? 'English' : '英文部';
-  el.secOptTamil.textContent = isEn ? 'Tamil' : '淡米尔部';
-  el.secOptOthers.textContent = isEn ? 'Others' : '其他';
-  el.labelOtherSection.textContent = isEn ? 'Please specify which church / group you are from *' : '请填写来自哪一个教会 / 部门 *';
-  el.inputOtherSection.placeholder = isEn ? 'e.g., Guest / Youth / Church name' : '例如：XX 教会 / 青年团契';
-  el.btnSaveProfile.textContent = state.editingOwnProfile
-    ? (isEn ? 'Save Changes' : '保存修改')
-    : (isEn ? 'Save & Continue' : '完成并进入歌库');
-  el.btnProfileCancel.textContent = isEn ? 'Cancel' : '取消返回';
-  el.btnProfileLogout.textContent = isEn ? 'Switch Google Account' : '切换 Google 账号';
-
-  el.kickedTitle.textContent = isEn ? 'Account Removed' : '账号已被停用';
-  el.kickedDesc.textContent = isEn
-    ? 'Your account has been removed by the administrator. Please contact the church worship leader if this is a mistake.'
-    : '您的账号已被管理员移出 KAOG中文部和弦谱，目前无法访问歌库。如有疑问请联系敬拜团管理员。';
-  el.btnKickedLogout.textContent = isEn ? 'Sign Out' : '退出登录';
+  if (lang === 'en') {
+    el.profileGateTitle.textContent = state.editingOwnProfile ? 'Edit Your Profile' : 'Complete Your Profile';
+    el.profileGateSub.textContent = state.editingOwnProfile
+      ? 'Update your display name or church section'
+      : 'Select your section to automatically enter your section songbook';
+    el.labelProfileName.textContent = 'Name *';
+    el.inputProfileName.placeholder = 'Enter your name';
+    el.labelProfileSection.textContent = 'Section *';
+    el.secOptChinese.textContent = 'Chinese';
+    el.secOptEnglish.textContent = 'English';
+    el.secOptTamil.textContent = 'Tamil';
+    el.secOptOthers.textContent = 'Others';
+    el.labelOtherSection.textContent = 'Please specify which church / group you are from *';
+    el.inputOtherSection.placeholder = 'e.g., Guest / Youth / Church name';
+    el.btnSaveProfile.textContent = state.editingOwnProfile ? 'Save Changes' : 'Save & Continue';
+    el.btnProfileCancel.textContent = 'Cancel';
+    el.btnProfileLogout.textContent = 'Switch Google Account';
+    el.kickedTitle.textContent = 'Account Removed';
+    el.kickedDesc.textContent = 'Your account has been removed by the administrator. Please contact your worship leader if this is a mistake.';
+    el.btnKickedLogout.textContent = 'Sign Out';
+  } else if (lang === 'ta') {
+    el.profileGateTitle.textContent = state.editingOwnProfile ? 'சுயவிவரத்தைத் திருத்து' : 'சுயவிவரத்தை பூர்த்தி செய்க';
+    el.profileGateSub.textContent = state.editingOwnProfile
+      ? 'உங்கள் பெயர் அல்லது பிரிவை மாற்றவும்'
+      : 'உங்கள் பிரிவைத் தேர்ந்தெடுத்து பாடல் புத்தகத்தில் நுழையவும்';
+    el.labelProfileName.textContent = 'பெயர் *';
+    el.inputProfileName.placeholder = 'உங்கள் பெயரை உள்ளிடவும்';
+    el.labelProfileSection.textContent = 'பிரிவு *';
+    el.secOptChinese.textContent = 'சீனப் பிரிவு';
+    el.secOptEnglish.textContent = 'ஆங்கிலப் பிரிவு';
+    el.secOptTamil.textContent = 'தமிழ் பிரிவு';
+    el.secOptOthers.textContent = 'மற்றவை';
+    el.labelOtherSection.textContent = 'நீங்கள் எந்த சபை / குழுவிலிருந்து வருகிறீர்கள் *';
+    el.inputOtherSection.placeholder = 'எ.கா: விருந்தினர் / சபை பெயர்';
+    el.btnSaveProfile.textContent = state.editingOwnProfile ? 'மாற்றங்களை சேமி' : 'சேமித்து தொடரவும்';
+    el.btnProfileCancel.textContent = 'ரத்து செய்';
+    el.btnProfileLogout.textContent = 'Google கணக்கை மாற்று';
+    el.kickedTitle.textContent = 'கணக்கு நீக்கப்பட்டது';
+    el.kickedDesc.textContent = 'நிர்வாகியால் உங்கள் கணக்கு நீக்கப்பட்டது. இது தவறு எனில் ஆராதனைத் தலைவரைத் தொடர்பு கொள்ளவும்.';
+    el.btnKickedLogout.textContent = 'வெளியேறு';
+  } else {
+    el.profileGateTitle.textContent = state.editingOwnProfile ? '修改个人资料' : '完善个人资料';
+    el.profileGateSub.textContent = state.editingOwnProfile
+      ? '更新您的名字或所属部门（切换部门后将进入该部门歌库）'
+      : '选择您的部门后，将自动进入该部门专属敬拜系统';
+    el.labelProfileName.textContent = '名字 *';
+    el.inputProfileName.placeholder = '请输入您的名字';
+    el.labelProfileSection.textContent = '部门 *';
+    el.secOptChinese.textContent = '中文部';
+    el.secOptEnglish.textContent = '英文部';
+    el.secOptTamil.textContent = '淡米尔部';
+    el.secOptOthers.textContent = '其他';
+    el.labelOtherSection.textContent = '请填写来自哪一个教会 / 部门 *';
+    el.inputOtherSection.placeholder = '例如：XX 教会 / 青年团契';
+    el.btnSaveProfile.textContent = state.editingOwnProfile ? '保存修改' : '完成并进入本部门歌库';
+    el.btnProfileCancel.textContent = '取消返回';
+    el.btnProfileLogout.textContent = '切换 Google 账号';
+    el.kickedTitle.textContent = '账号已被停用';
+    el.kickedDesc.textContent = '您的账号已被管理员移出 KAOG 敬拜和弦谱，目前无法访问歌库。如有疑问请联系敬拜团管理员。';
+    el.btnKickedLogout.textContent = '退出登录';
+  }
 }
 
 function openProfileGate(user, isEditMode = false) {
@@ -672,16 +922,17 @@ function openProfileGate(user, isEditMode = false) {
   el.inputProfileName.focus();
 }
 
-// Post-Login Flow: Language Choice (if not chosen yet) -> Kicked Check -> Profile Check -> Enter App!
+// Post-Login Flow: Language Choice (zh/en/ta) -> Kicked Check -> Profile Check -> Enter Own Department!
 async function handleSignedInUser(user) {
   clearCloudSubscriptions();
   state.user = user;
   state.isAdmin = isAdminUser(user);
   state.myProfile = null;
   state.isApprovedEditor = false;
+  state.editorRole = 'viewer';
+  state.leaderSection = '';
   state.myEditRequest = null;
 
-  // Step 1: Ask user to choose 中文 or English once right after login!
   if (!safeGetStorage(STORAGE_KEYS.LANG_CHOSEN)) {
     showOnlyGate('lang');
     return;
@@ -721,14 +972,71 @@ async function continuePostLanguageSignIn(user) {
   }
 }
 
+async function hydrateUserSectionCacheForUids(uids) {
+  const missing = [...new Set(uids)].filter((uid) => uid && !state.userSectionCache[uid]);
+  if (missing.length === 0) return;
+  await Promise.all(
+    missing.map(async (uid) => {
+      try {
+        const prof = await fetchMyUserProfile(uid);
+        state.userSectionCache[uid] = prof
+          ? { section: prof.section || '', name: prof.name || prof.displayName || '' }
+          : { section: '', name: '' };
+      } catch {
+        state.userSectionCache[uid] = { section: '', name: '' };
+      }
+    })
+  );
+  renderUserRoleUi();
+  if (!el.adminModal.hidden) renderAdminModal();
+}
+
+function attachSectionLeaderSubscriptions() {
+  clearLeaderSubscriptions();
+  if (!isSectionLeader()) return;
+
+  leaderUnsubscribers.push(
+    subscribeAllEditRequests((reqs) => {
+      state.allEditRequests = reqs;
+      hydrateUserSectionCacheForUids(reqs.map((r) => r.uid));
+      renderUserRoleUi();
+      if (!el.adminModal.hidden) renderAdminModal();
+    })
+  );
+  leaderUnsubscribers.push(
+    subscribeAllApprovedEditors((editors) => {
+      state.allApprovedEditors = editors;
+      hydrateUserSectionCacheForUids(editors.map((e) => e.uid));
+      if (!el.adminModal.hidden) renderAdminModal();
+    })
+  );
+}
+
 async function startAuthenticatedAppSession(user) {
   if (sessionActive) return;
   sessionActive = true;
+
+  // Automatically route user into their OWN department's isolated system!
+  state.activeSection = sectionFromProfile(state.myProfile);
+  if (el.selectAdminSection) {
+    el.selectAdminSection.value = state.activeSection;
+  }
+
+  // If user arrived via a Joint Event QR/Link (?jointEvent=...), auto-enter Joint Worship Hub!
+  if (state.pendingJointEventId) {
+    state.mode = 'joint';
+    state.activeJointEventId = state.pendingJointEventId;
+    state.ui.activeTab = 'setlist';
+    try { sessionStorage.removeItem(JOINT_EVENT_SESSION_KEY); } catch {}
+  } else {
+    state.mode = 'normal';
+  }
+
   showOnlyGate('app');
 
   if (state.songs.length === 0) {
     state.songs = cloneData(DEFAULT_SONGS);
-    state.setlist = [...DEFAULT_SETLIST_IDS];
+    state.setlist = state.activeSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
     ensureCurrentSongSelected();
   }
 
@@ -759,6 +1067,7 @@ async function startAuthenticatedAppSession(user) {
     }
   }
 
+  // Songs collection (contains all sections; strictly filtered by activeSection in Normal Mode!)
   unsubscribers.push(
     subscribeSongs(
       ({ active, trashed }) => {
@@ -775,22 +1084,33 @@ async function startAuthenticatedAppSession(user) {
     )
   );
 
+  // Per-department Sunday setlist
+  subscribeToActiveSectionSetlist();
+
+  // Joint Worship Events (used ONLY when inside Joint Worship Hub)
   unsubscribers.push(
-    subscribeSetlistConfig(
-      (cfg) => {
-        if (cfg) {
-          state.setlist = cfg.songIds;
-          state.setlistKeys = cfg.setlistKeys || {};
-          state.setlistSortMode = cfg.sortMode === 'alpha' ? 'alpha' : 'custom';
-        } else {
-          state.setlist = [...DEFAULT_SETLIST_IDS];
-          state.setlistKeys = {};
-          state.setlistSortMode = 'custom';
+    subscribeJointEvents(
+      (events) => {
+        state.jointEvents = events;
+        if (state.pendingJointEventId) {
+          const matched = events.find((e) => e.id === state.pendingJointEventId);
+          if (matched) {
+            state.activeJointEventId = matched.id;
+            state.pendingJointEventId = null;
+            if (matched.songIds.length > 0) {
+              state.ui.currentSongId = matched.songIds[0];
+            }
+          }
         }
-        ensureCurrentSongSelected();
-        renderAll();
+        if (!state.activeJointEventId && events.length > 0) {
+          state.activeJointEventId = events[0].id;
+        }
+        if (state.mode === 'joint') {
+          ensureCurrentSongSelected();
+          renderAll();
+        }
       },
-      (err) => console.warn('Setlist snapshot error:', err)
+      (err) => console.warn('jointEvents listener:', err)
     )
   );
 
@@ -811,6 +1131,9 @@ async function startAuthenticatedAppSession(user) {
     unsubscribers.push(
       subscribeAllUsers((users) => {
         state.allUsers = users;
+        for (const u of users) {
+          state.userSectionCache[u.uid] = { section: u.section || '', name: u.name || u.displayName || '' };
+        }
         if (!el.adminModal.hidden) renderAdminModal();
       })
     );
@@ -823,11 +1146,22 @@ async function startAuthenticatedAppSession(user) {
     await handlePendingGmailReview();
   } else {
     unsubscribers.push(
-      subscribeMyEditorStatus(user.uid, (approved) => {
+      subscribeMyEditorStatus(user.uid, (status) => {
         const wasApproved = state.isApprovedEditor;
-        state.isApprovedEditor = approved;
-        if (!wasApproved && approved) {
-          showToast(state.ui.lang === 'en' ? '🎉 Edit access approved by Admin!' : '🎉 管理员已批准您的编辑权限！');
+        const wasLeader = isSectionLeader();
+        state.isApprovedEditor = Boolean(status?.approved);
+        state.editorRole = status?.role || 'viewer';
+        state.leaderSection = status?.leaderSection || '';
+
+        if (!wasApproved && state.isApprovedEditor) {
+          showToast(state.ui.lang === 'en' ? '🎉 Edit access approved!' : '🎉 管理员已批准您的编辑权限！');
+        }
+        if (!wasLeader && isSectionLeader()) {
+          attachSectionLeaderSubscriptions();
+        } else if (wasLeader && !isSectionLeader()) {
+          clearLeaderSubscriptions();
+          state.allEditRequests = [];
+          state.allApprovedEditors = [];
         }
         renderUserRoleUi();
         renderSidebar();
@@ -850,12 +1184,18 @@ function showSignedOutGate() {
   state.myProfile = null;
   state.isAdmin = false;
   state.isApprovedEditor = false;
+  state.editorRole = 'viewer';
+  state.leaderSection = '';
   state.myEditRequest = null;
   state.allEditRequests = [];
   state.allApprovedEditors = [];
   state.allUsers = [];
+  state.userSectionCache = {};
   state.allPdfDownloads = [];
   state.trashedSongs = [];
+  state.jointEvents = [];
+  state.activeJointEventId = null;
+  state.mode = 'normal';
 
   el.authError.hidden = true;
   showOnlyGate('auth');
@@ -865,17 +1205,28 @@ function showSignedOutGate() {
 function renderAll() {
   applyUiPreferences();
   renderUserRoleUi();
+  renderJointEventControls();
   renderSidebar();
   renderStage();
   renderNavigation();
 }
 
+function getBrandTitleForCurrentContext() {
+  if (state.mode === 'joint') return tr('brandJoint');
+  if (state.activeSection === 'English') return tr('brandEnglish');
+  if (state.activeSection === 'Tamil') return tr('brandTamil');
+  return tr('brandChinese');
+}
+
 function applyUiPreferences() {
+  const isJoint = state.mode === 'joint';
+
   document.documentElement.style.setProperty('--sheet-font-size', `${state.ui.fontSize}px`);
   el.fontSizeLabel.textContent = String(state.ui.fontSize);
 
   const isDay = state.ui.themeMode === 'day';
   document.body.classList.toggle('day-mode', isDay);
+  document.body.classList.toggle('joint-mode', isJoint);
   el.btnThemeMode.textContent = isDay ? tr('themeToNight') : tr('themeToDay');
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) themeMeta.setAttribute('content', isDay ? '#f8fafc' : '#0b0f17');
@@ -901,11 +1252,33 @@ function applyUiPreferences() {
   el.btnScrollSpeed.hidden = !state.autoScrollActive;
   el.btnScrollSpeed.textContent = `${state.autoScrollSpeed}x`;
 
-  // Pure Single-Language UI Texts
-  el.brandSub.textContent = tr('brandSub');
-  el.tabSetlistLabel.textContent = tr('tabSetlist');
-  el.tabLibraryLabel.textContent = tr('tabLibrary');
+  // Pure Single-Language UI Texts + Mode-Specific Labels
+  el.brandTitle.textContent = getBrandTitleForCurrentContext();
+  el.brandSub.textContent = isJoint ? tr('brandSubJoint') : tr('brandSubNormal');
+
+  el.btnToggleJointMode.textContent = isJoint ? tr('exitJointBtn') : tr('enterJointBtn');
+  el.btnHeaderJoint.textContent = isJoint ? tr('exitJointBtn') : tr('enterJointBtn');
+  el.btnExitJointBanner.textContent = tr('exitJointBtn');
+
+  el.jointModeBanner.hidden = !isJoint;
+  el.jointEventControls.hidden = !isJoint;
+  el.jointStageExtras.hidden = !isJoint;
+  el.adminSectionSwitcher.hidden = !(state.isAdmin && !isJoint);
+
+  el.tabSetlistLabel.textContent = isJoint ? tr('tabJointEvents') : tr('tabSetlist');
+  el.tabLibraryLabel.textContent = isJoint ? tr('tabJointLibrary') : tr('tabLibrary');
+
+  el.deptPillAll.textContent = tr('filterAll');
+  el.deptPillZh.textContent = tr('filterChinese');
+  el.deptPillEn.textContent = tr('filterEnglish');
+  el.deptPillTa.textContent = tr('filterTamil');
+  el.jointDeptFilter.hidden = !(isJoint && state.ui.activeTab === 'library');
+  document.querySelectorAll('#joint-dept-filter .dept-pill').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.dept === state.jointDeptFilter);
+  });
+
   el.songSearch.placeholder = tr('searchPlaceholder');
+  el.btnSetlistSortMode.hidden = isJoint;
   el.btnSetlistSortMode.textContent = state.setlistSortMode === 'alpha' ? tr('setlistSortAlpha') : tr('setlistSortCustom');
   el.btnBundlePdf.textContent = tr('bundlePdfBtn');
   el.btnResetDefaults.textContent = tr('resetDefaults');
@@ -919,16 +1292,30 @@ function applyUiPreferences() {
   el.btnTransposeDown.textContent = tr('transposeDown');
   el.btnTransposeUp.textContent = tr('transposeUp');
   el.btnTransposeReset.textContent = tr('transposeReset');
-  el.btnBroadcastKey.textContent = tr('broadcastKeyBtn');
+  el.btnBroadcastKey.textContent = isJoint ? tr('broadcastEventKeyBtn') : tr('broadcastKeyBtn');
   el.labelCapo.textContent = tr('capoLabel');
   if (el.capoSelect.options[0]) el.capoSelect.options[0].textContent = tr('capoNone');
   el.btnPrevSong.textContent = tr('prevSong');
   el.btnNextSong.textContent = tr('nextSong');
+  el.btnNewJointEvent.textContent = tr('newEventBtn');
+  el.btnEditJointEvent.textContent = tr('editEventBtn');
+  el.btnShareJointEvent.textContent = tr('shareEventBtn');
+  el.jointCueLabel.textContent = tr('cueNoteLabel');
+  el.btnEditCue.textContent = tr('editCueBtn');
 
   el.tabSetlist.classList.toggle('active', state.ui.activeTab === 'setlist');
   el.tabLibrary.classList.toggle('active', state.ui.activeTab === 'library');
   el.searchWrap.style.display = state.ui.activeTab === 'library' ? 'block' : 'none';
   el.setlistTools.style.display = state.ui.activeTab === 'setlist' ? 'flex' : 'none';
+}
+
+function getScopedPendingEditRequests() {
+  const pending = state.allEditRequests.filter((r) => r.status === 'pending');
+  if (state.isAdmin) return pending;
+  if (isSectionLeader()) {
+    return pending.filter((r) => state.userSectionCache[r.uid]?.section === state.leaderSection);
+  }
+  return [];
 }
 
 function renderUserRoleUi() {
@@ -953,6 +1340,10 @@ function renderUserRoleUi() {
   if (state.isAdmin) {
     el.userRoleBadge.textContent = tr('roleAdmin');
     el.userRoleBadge.classList.add('role-admin');
+  } else if (isSectionLeader()) {
+    const secName = formatSectionLabel(state.leaderSection, '', state.ui.lang);
+    el.userRoleBadge.textContent = `${tr('roleLeader')} (${secName})`;
+    el.userRoleBadge.classList.add('role-admin');
   } else if (state.isApprovedEditor) {
     el.userRoleBadge.textContent = tr('roleEditor');
     el.userRoleBadge.classList.add('role-editor');
@@ -962,10 +1353,11 @@ function renderUserRoleUi() {
     el.userRoleBadge.textContent = tr('roleViewer');
   }
 
-  const pendingCount = state.allEditRequests.filter((r) => r.status === 'pending').length;
-  el.btnOpenAdmin.hidden = !state.isAdmin;
-  el.btnOpenAdminSidebar.hidden = !state.isAdmin;
-  el.btnResetDefaults.hidden = !state.isAdmin;
+  const pendingCount = getScopedPendingEditRequests().length;
+  const showAdmin = canOpenAdminPanel();
+  el.btnOpenAdmin.hidden = !showAdmin;
+  el.btnOpenAdminSidebar.hidden = !showAdmin;
+  el.btnResetDefaults.hidden = !(state.isAdmin && state.mode === 'normal' && state.activeSection === 'Chinese');
   el.btnBroadcastKey.hidden = !canEdit;
 
   el.adminPendingBadge.textContent = String(pendingCount);
@@ -983,19 +1375,58 @@ function renderUserRoleUi() {
   el.btnEditCurrent.textContent = canEdit ? tr('editBtn') : tr('editLockedBtn');
 }
 
+function renderJointEventControls() {
+  if (state.mode !== 'joint') return;
+  const activeEvt = getActiveJointEvent();
+  const canEdit = canEditSongs();
+
+  el.jointEventSelect.innerHTML = '';
+  if (state.jointEvents.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = state.ui.lang === 'en'
+      ? 'No Joint Events Yet'
+      : state.ui.lang === 'ta' ? 'இணைந்த நிகழ்வுகள் இல்லை' : '暂无联合敬拜活动（请先新建）';
+    el.jointEventSelect.appendChild(opt);
+  } else {
+    for (const evt of state.jointEvents) {
+      const opt = document.createElement('option');
+      opt.value = evt.id;
+      opt.textContent = evt.date ? `${evt.date} · ${evt.title}` : evt.title;
+      if (activeEvt && evt.id === activeEvt.id) opt.selected = true;
+      el.jointEventSelect.appendChild(opt);
+    }
+  }
+
+  el.btnNewJointEvent.hidden = !canEdit;
+  el.btnEditJointEvent.hidden = !(canEdit && activeEvt);
+  el.btnShareJointEvent.hidden = !activeEvt;
+
+  if (activeEvt) {
+    const secLabels = (activeEvt.sections || []).map((s) => formatSectionLabel(s, '', state.ui.lang)).join(' + ');
+    el.jointBannerInfo.textContent = [activeEvt.title, activeEvt.date, secLabels].filter(Boolean).join(' · ');
+  } else {
+    el.jointBannerInfo.textContent = tr('jointBannerText');
+  }
+}
+
 function renderSidebar() {
+  const isJoint = state.mode === 'joint';
   const orderedSetlistSongs = getOrderedSetlistSongs();
+  const visibleSongs = getVisibleSongs();
+
   el.setlistCount.textContent = String(orderedSetlistSongs.length);
-  el.libraryCount.textContent = String(state.songs.length);
+  el.libraryCount.textContent = String(visibleSongs.length);
   el.sidebarList.innerHTML = '';
 
-  const setlistSet = new Set(state.setlist);
+  const activeEvt = isJoint ? getActiveJointEvent() : null;
+  const setlistSet = new Set(isJoint ? (activeEvt?.songIds || []) : state.setlist);
 
   if (state.ui.activeTab === 'setlist') {
     if (orderedSetlistSongs.length === 0) {
       el.sidebarList.innerHTML = `
-        <div style="padding: 24px 12px; text-align: center; color: var(--text-secondary); font-size: 13px;">
-          ${tr('emptySetlist')}
+        <div style="padding: 24px 12px; text-align: center; color: var(--text-secondary); font-size: 13px; line-height:1.6;">
+          ${isJoint ? tr('emptyJointEvent') : tr('emptySetlist')}
         </div>`;
       return;
     }
@@ -1003,6 +1434,7 @@ function renderSidebar() {
     orderedSetlistSongs.forEach((song, index) => {
       const item = createSongListItem(song, {
         isSetlistMode: true,
+        isJoint,
         index,
         total: orderedSetlistSongs.length,
         inSetlist: true
@@ -1011,8 +1443,12 @@ function renderSidebar() {
     });
   } else {
     const q = state.ui.searchQuery.trim().toLowerCase();
+    const deptFiltered = isJoint && state.jointDeptFilter !== 'ALL'
+      ? visibleSongs.filter((s) => (s.section || 'Chinese') === state.jointDeptFilter)
+      : visibleSongs;
+
     const filtered = sortWorshipSongs(
-      state.songs.filter((s) => {
+      deptFiltered.filter((s) => {
         if (!q) return true;
         const disp = getDisplaySongTitle(s).toLowerCase();
         return (
@@ -1035,6 +1471,7 @@ function renderSidebar() {
     filtered.forEach((song) => {
       const item = createSongListItem(song, {
         isSetlistMode: false,
+        isJoint,
         inSetlist: setlistSet.has(song.id)
       });
       el.sidebarList.appendChild(item);
@@ -1042,13 +1479,16 @@ function renderSidebar() {
   }
 }
 
-function createSongListItem(song, { isSetlistMode, index, total, inSetlist }) {
+function createSongListItem(song, { isSetlistMode, isJoint, index, total, inSetlist }) {
   const div = document.createElement('div');
   div.className = `song-item${song.id === state.ui.currentSongId ? ' active' : ''}`;
 
   const keys = getEffectiveSongKeys(song);
   const displayTitle = getDisplaySongTitle(song);
   const broadcastTag = keys.broadcastKey ? '📢' : '';
+  const deptBadgeHtml = isJoint
+    ? `<span class="song-dept-badge">${escapeHtml(getShortDeptTag(song.section || 'Chinese'))}</span>`
+    : '';
 
   const info = document.createElement('div');
   info.className = 'song-item-info';
@@ -1056,6 +1496,7 @@ function createSongListItem(song, { isSetlistMode, index, total, inSetlist }) {
     <div class="song-item-title">${isSetlistMode ? `${index + 1}. ` : ''}${escapeHtml(displayTitle)}</div>
     <div class="song-item-sub">
       <span class="key-pill">${broadcastTag}${escapeHtml(keys.soundingKey)}</span>
+      ${deptBadgeHtml}
       <span>${escapeHtml(song.artist || '')}</span>
     </div>
   `;
@@ -1070,7 +1511,7 @@ function createSongListItem(song, { isSetlistMode, index, total, inSetlist }) {
 
   if (canEditSongs()) {
     if (isSetlistMode) {
-      if (state.setlistSortMode === 'custom') {
+      if (isJoint || state.setlistSortMode === 'custom') {
         const upBtn = makeMiniBtn('↑', 'Up', () => moveSetlistItem(index, -1));
         upBtn.disabled = index === 0;
         const downBtn = makeMiniBtn('↓', 'Down', () => moveSetlistItem(index, 1));
@@ -1080,9 +1521,12 @@ function createSongListItem(song, { isSetlistMode, index, total, inSetlist }) {
       const rmBtn = makeMiniBtn('✕', 'Remove', () => toggleSetlist(song.id), 'danger');
       actions.append(rmBtn);
     } else {
+      const addText = isJoint
+        ? (inSetlist ? tr('inJoint') : tr('addJoint'))
+        : (inSetlist ? tr('inSetlist') : tr('addSetlist'));
       const setBtn = makeMiniBtn(
-        inSetlist ? tr('inSetlist') : tr('addSetlist'),
-        inSetlist ? 'Remove from Setlist' : 'Add to Setlist',
+        addText,
+        inSetlist ? 'Remove' : 'Add',
         () => toggleSetlist(song.id),
         inSetlist ? 'in-setlist' : ''
       );
@@ -1109,16 +1553,38 @@ function makeMiniBtn(text, title, onClick, extraClass = '') {
   return btn;
 }
 
+function detectSectionLanguage(label) {
+  const s = String(label || '').toLowerCase();
+  if (/中文|华语|國語|国语|mandarin|chinese|\(zh\)|·\s*zh\b/.test(s)) return 'zh';
+  if (/英文|英语|english|\(en\)|·\s*en\b/.test(s)) return 'en';
+  if (/淡米尔|淡米爾|tamil|தமிழ்|\(ta\)|·\s*ta\b/.test(s)) return 'ta';
+  return null;
+}
+
 function renderStage() {
   const song = getCurrentSong();
+  const isJoint = state.mode === 'joint';
+  const activeEvt = isJoint ? getActiveJointEvent() : null;
+
   if (!song) {
-    el.songTitle.textContent = state.ui.lang === 'en' ? 'No Songs' : '暂无歌曲';
+    const emptyTitle = state.ui.lang === 'en'
+      ? 'No Songs in This Section Yet'
+      : state.ui.lang === 'ta' ? 'இந்த பிரிவில் பாடல்கள் இல்லை' : '本部门歌库暂无歌曲';
+    const emptyHint = state.ui.lang === 'en'
+      ? 'Tap "+ Add Song / YouTube Import" on the left to build this section\'s songbook, or tap "🤝 Joint Worship" to access songs across all departments.'
+      : state.ui.lang === 'ta'
+        ? 'புதிய பாடலைச் சேர்க்க "+ பாடல் சேர்" அழுத்தவும், அல்லது அனைத்து பிரிவு பாடல்களுக்கும் "🤝 இணைந்த ஆராதனை" அழுத்தவும்.'
+        : '点击左侧「+ 新增歌曲 / YouTube导入」即可建立本部门专属歌库；如需跨部门合作或调用其他部门歌曲，请点击「🤝 进入联合敬拜」。';
+    el.songTitle.textContent = emptyTitle;
     el.songMeta.textContent = '';
     el.btnBpmFlash.hidden = true;
-    el.chordSheet.innerHTML = '';
+    el.chordSheet.innerHTML = `<div style="padding:36px 12px;color:var(--text-secondary);font-size:15px;line-height:1.7;">${emptyHint}</div>`;
     el.sheetAttribution.hidden = true;
     el.keyButtons.innerHTML = '';
     el.keyStatusBadge.textContent = '';
+    el.jointRosterDetails.hidden = true;
+    el.jointCueBar.hidden = true;
+    el.jointLangFilter.hidden = true;
     return;
   }
 
@@ -1126,12 +1592,19 @@ function renderStage() {
   const { origKey, broadcastKey, usingBroadcast, transposeSteps, soundingKey, capo, displayShift, playedKey } = keys;
   const isMinorSong = origKey.endsWith('m');
   const isEn = state.ui.lang === 'en';
+  const isTa = state.ui.lang === 'ta';
 
   el.songTitle.textContent = getDisplaySongTitle(song);
+  const origLabel = isEn ? 'Orig Key' : isTa ? 'அசல்' : '原调';
+  const bcastMetaLabel = isJoint
+    ? (isEn ? 'Event Key' : isTa ? 'நிகழ்வு சுருதி' : '活动定调')
+    : (isEn ? 'Sunday Key' : isTa ? 'ஞாயிறு சுருதி' : '主日定调');
+
   el.songMeta.textContent = [
     song.artist,
-    `${isEn ? 'Orig Key' : '原调'} ${origKey}`,
-    broadcastKey ? `${isEn ? 'Sunday Key' : '主日定调'} ${broadcastKey}` : '',
+    isJoint ? formatSectionLabel(song.section || 'Chinese', '', state.ui.lang) : '',
+    `${origLabel} ${origKey}`,
+    broadcastKey ? `${bcastMetaLabel} ${broadcastKey}` : '',
     song.tempo
   ].filter(Boolean).join(' · ');
 
@@ -1140,7 +1613,7 @@ function renderStage() {
   el.btnBpmFlash.hidden = false;
   el.bpmText.textContent = `${bpmVal || 72} BPM`;
 
-  // Render 12 key buttons (shows minor labels Cm..Bm if original key is minor!)
+  // Render 12 key buttons
   el.keyButtons.innerHTML = '';
   const soundingBaseIdx = getKeyIndex(soundingKey);
   const origBaseIdx = getKeyIndex(origKey);
@@ -1169,7 +1642,9 @@ function renderStage() {
   // Capo & Status Badge
   el.capoSelect.value = String(capo);
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
-  const bcastPrefix = usingBroadcast ? (isEn ? '📢 Sunday ' : '📢 主日定调 ') : '';
+  const bcastPrefix = usingBroadcast
+    ? (isJoint ? (isEn ? '📢 Event ' : '📢 活动定调 ') : (isEn ? '📢 Sunday ' : '📢 主日定调 '))
+    : '';
   if (capo > 0) {
     el.keyStatusBadge.textContent = isEn
       ? `${bcastPrefix}Key ${soundingKey}${shiftLabel} | Capo ${capo} → Play ${playedKey}`
@@ -1184,21 +1659,69 @@ function renderStage() {
       : `${bcastPrefix}原调 ${origKey}（未转调）`;
   }
 
-  // Render Chord Sheet
+  // Joint Worship Stage Extras (Roster + Cue Note + Multilingual Section Filter)
   const parsedLines = parseChordProForRender(song.content, displayShift, playedKey);
+
+  if (isJoint && activeEvt) {
+    const roster = (activeEvt.roster || '').trim();
+    el.jointRosterDetails.hidden = !roster;
+    if (roster) {
+      el.jointRosterSummary.textContent = `📋 ${tr('eventRosterTitle')} · ${activeEvt.title}`;
+      el.jointRosterText.textContent = roster;
+    }
+
+    const cue = (activeEvt.cueNotes?.[song.id] || '').trim();
+    const canEdit = canEditSongs();
+    el.jointCueBar.hidden = !(cue || canEdit);
+    el.btnEditCue.hidden = !canEdit;
+    el.jointCueText.textContent = cue || (isEn ? 'No cue note yet — click Edit to add transition cue' : '暂无转场提示，点击右侧「✎ 提示」添加给乐队/同工');
+
+    // Detect multilingual tagged sections
+    const foundLangs = new Set();
+    for (const item of parsedLines) {
+      if (item.type === 'section') {
+        const dl = detectSectionLanguage(item.label);
+        if (dl) foundLangs.add(dl);
+      }
+    }
+    el.jointLangFilter.hidden = foundLangs.size < 2;
+    if (foundLangs.size < 2) state.jointLangSectionFilter = 'ALL';
+    document.querySelectorAll('#joint-lang-filter button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.seclang === state.jointLangSectionFilter);
+    });
+  } else {
+    el.jointRosterDetails.hidden = true;
+    el.jointCueBar.hidden = true;
+    el.jointLangFilter.hidden = true;
+    state.jointLangSectionFilter = 'ALL';
+  }
+
+  // Render Chord Sheet (with optional multilingual section filter in Joint Worship Mode)
   el.chordSheet.innerHTML = '';
+  const activeLangFilter = isJoint ? state.jointLangSectionFilter : 'ALL';
+  let currentSecLang = null;
 
   for (const item of parsedLines) {
-    if (item.type === 'blank') {
-      const blank = document.createElement('div');
-      blank.className = 'sheet-blank';
-      el.chordSheet.appendChild(blank);
-    } else if (item.type === 'section') {
+    if (item.type === 'section') {
+      currentSecLang = detectSectionLanguage(item.label);
+      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) {
+        continue;
+      }
       const sec = document.createElement('div');
       sec.className = 'sheet-section';
       sec.textContent = item.label;
       el.chordSheet.appendChild(sec);
+    } else if (item.type === 'blank') {
+      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) {
+        continue;
+      }
+      const blank = document.createElement('div');
+      blank.className = 'sheet-blank';
+      el.chordSheet.appendChild(blank);
     } else if (item.type === 'line') {
+      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) {
+        continue;
+      }
       const lineDiv = document.createElement('div');
       lineDiv.className = `sheet-line${item.hasAnyChord ? '' : ' no-chords'}`;
 
@@ -1233,14 +1756,17 @@ function renderStage() {
 }
 
 function getActiveNavList() {
+  const isJoint = state.mode === 'joint';
   const orderedSetlistIds = getOrderedSetlistSongs().map((s) => s.id);
+  const setLabel = isJoint ? tr('navEvent') : tr('navSetlist');
+
   if (orderedSetlistIds.length > 0 && orderedSetlistIds.includes(state.ui.currentSongId)) {
-    return { list: orderedSetlistIds, label: tr('navSetlist') };
+    return { list: orderedSetlistIds, label: setLabel };
   }
   if (orderedSetlistIds.length > 0 && state.ui.activeTab === 'setlist') {
-    return { list: orderedSetlistIds, label: tr('navSetlist') };
+    return { list: orderedSetlistIds, label: setLabel };
   }
-  return { list: sortWorshipSongs(state.songs).map((s) => s.id), label: tr('navLibrary') };
+  return { list: sortWorshipSongs(getVisibleSongs()).map((s) => s.id), label: tr('navLibrary') };
 }
 
 function renderNavigation() {
@@ -1262,6 +1788,7 @@ function selectSong(songId) {
   stopAutoScroll();
   stopBpmFlash();
   state.ui.currentSongId = songId;
+  state.jointLangSectionFilter = 'ALL';
   saveUiPrefs();
   el.sheetViewport.scrollTop = 0;
   renderSidebar();
@@ -1281,6 +1808,42 @@ function navigateSong(delta) {
 
 async function toggleSetlist(songId) {
   if (!requireEditPermission()) return;
+
+  if (state.mode === 'joint') {
+    const activeEvt = getActiveJointEvent();
+    if (!activeEvt) {
+      showToast(state.ui.lang === 'en' ? 'Please create a Joint Event first!' : '请先新建一场联合敬拜活动！');
+      openJointEventModal(null);
+      return;
+    }
+    const nextIds = [...(activeEvt.songIds || [])];
+    const nextKeys = { ...(activeEvt.eventKeys || {}) };
+    const nextCues = { ...(activeEvt.cueNotes || {}) };
+    const idx = nextIds.indexOf(songId);
+    if (idx >= 0) {
+      nextIds.splice(idx, 1);
+      delete nextKeys[songId];
+      delete nextCues[songId];
+    } else {
+      nextIds.push(songId);
+    }
+    try {
+      await saveJointEventToCloud(
+        { ...activeEvt, songIds: nextIds, eventKeys: nextKeys, cueNotes: nextCues },
+        state.user.email
+      );
+      showToast(
+        idx >= 0
+          ? (state.ui.lang === 'en' ? 'Removed from Joint Event' : '已从该联合活动移除')
+          : (state.ui.lang === 'en' ? 'Pulled song into Joint Event!' : '已直接拉入本场联合活动（全教会同步）！')
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('更新联合活动歌单失败');
+    }
+    return;
+  }
+
   const nextSetlist = [...state.setlist];
   const nextKeys = { ...state.setlistKeys };
   const idx = nextSetlist.indexOf(songId);
@@ -1292,13 +1855,14 @@ async function toggleSetlist(songId) {
   }
   try {
     await saveSetlistConfigToCloud(
+      state.activeSection,
       { songIds: nextSetlist, setlistKeys: nextKeys, sortMode: state.setlistSortMode },
       state.user.email
     );
     showToast(
       idx >= 0
-        ? (state.ui.lang === 'en' ? 'Removed from weekly setlist' : '已从本周歌单移除（全团同步）')
-        : (state.ui.lang === 'en' ? 'Added to weekly setlist' : '已加入本周歌单（全团同步）')
+        ? (state.ui.lang === 'en' ? 'Removed from weekly setlist' : '已从本部门本周歌单移除')
+        : (state.ui.lang === 'en' ? 'Added to weekly setlist' : '已加入本部门本周歌单（本部门同步）')
     );
   } catch (err) {
     console.error(err);
@@ -1308,18 +1872,25 @@ async function toggleSetlist(songId) {
 
 async function moveSetlistItem(index, delta) {
   if (!requireEditPermission()) return;
-  // Reorder actual valid song IDs in setlist
   const validIds = getOrderedSetlistSongs().map((s) => s.id);
   const target = index + delta;
   if (target < 0 || target >= validIds.length) return;
   const tmp = validIds[index];
   validIds[index] = validIds[target];
   validIds[target] = tmp;
+
   try {
-    await saveSetlistConfigToCloud(
-      { songIds: validIds, setlistKeys: state.setlistKeys, sortMode: 'custom' },
-      state.user.email
-    );
+    if (state.mode === 'joint') {
+      const activeEvt = getActiveJointEvent();
+      if (!activeEvt) return;
+      await saveJointEventToCloud({ ...activeEvt, songIds: validIds }, state.user.email);
+    } else {
+      await saveSetlistConfigToCloud(
+        state.activeSection,
+        { songIds: validIds, setlistKeys: state.setlistKeys, sortMode: 'custom' },
+        state.user.email
+      );
+    }
   } catch (err) {
     console.error(err);
     showToast('调整顺序失败');
@@ -1343,6 +1914,7 @@ async function deleteSong(songId) {
       const nextKeys = { ...state.setlistKeys };
       delete nextKeys[songId];
       await saveSetlistConfigToCloud(
+        state.activeSection,
         { songIds: nextSetlist, setlistKeys: nextKeys, sortMode: state.setlistSortMode },
         state.user.email
       );
@@ -1377,6 +1949,7 @@ function openSongModal(song = null) {
     el.inputArtist.value = song.artist || '';
     el.inputKey.value = normalizeKey(song.originalKey);
     el.inputTempo.value = song.tempo || '';
+    el.inputSongSection.value = song.section || 'Chinese';
     el.inputContent.value = song.content || '';
     el.smartImportPanel.classList.add('collapsed');
   } else {
@@ -1386,6 +1959,7 @@ function openSongModal(song = null) {
     el.inputArtist.value = '';
     el.inputKey.value = 'G';
     el.inputTempo.value = '';
+    el.inputSongSection.value = state.mode === 'joint' ? 'Joint' : state.activeSection;
     el.inputContent.value = '';
     el.inputTwoline.value = '';
     el.smartImportPanel.classList.remove('collapsed');
@@ -1397,7 +1971,60 @@ function closeSongModal() {
   el.songModal.hidden = true;
 }
 
-// Modal: Single Song PDF & Full Weekly Setlist Bundle PDF
+// Modal: Joint Worship Event Create / Edit / Delete
+function openJointEventModal(evt = null) {
+  if (!requireEditPermission()) return;
+  el.jointEventModal.hidden = false;
+
+  if (evt) {
+    el.jointEventModalTitle.textContent = state.ui.lang === 'en' ? `Edit Joint Event: ${evt.title}` : `编辑联合活动：${evt.title}`;
+    el.editJointEventId.value = evt.id;
+    el.inputEventTitle.value = evt.title || '';
+    el.inputEventDate.value = evt.date || '';
+    el.inputEventRoster.value = evt.roster || '';
+    const secSet = new Set(evt.sections || ['Chinese', 'English', 'Tamil']);
+    document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
+      cb.checked = secSet.has(cb.value);
+    });
+    el.btnDeleteJointEvent.hidden = !canDeleteJointEvent();
+  } else {
+    el.jointEventModalTitle.textContent = state.ui.lang === 'en' ? 'New Joint Worship Event' : '新建联合敬拜活动';
+    el.editJointEventId.value = '';
+    el.inputEventTitle.value = '';
+    el.inputEventDate.value = new Date().toISOString().slice(0, 10);
+    el.inputEventRoster.value = '';
+    document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
+      cb.checked = true;
+    });
+    el.btnDeleteJointEvent.hidden = true;
+  }
+  el.inputEventTitle.focus();
+}
+
+function closeJointEventModal() {
+  el.jointEventModal.hidden = true;
+}
+
+function openEventShareModal() {
+  const evt = getActiveJointEvent();
+  if (!evt) return;
+  const base = (location.protocol.startsWith('http') && !location.hostname.includes('localhost'))
+    ? `${location.origin}${location.pathname}`
+    : PUBLIC_APP_URL;
+  const shareUrl = `${base}?jointEvent=${encodeURIComponent(evt.id)}`;
+  el.eventShareUrl.value = shareUrl;
+  el.eventQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(shareUrl)}`;
+  el.eventShareDesc.textContent = state.ui.lang === 'en'
+    ? `Share this QR code or link for "${evt.title}" — musicians & guest team members open straight into this Joint Event after Google Sign-In:`
+    : `将此二维码或链接分享给跨部门或客座同工，扫码登录 Google 后将直接进入「${evt.title}」联合敬拜歌单：`;
+  el.eventShareModal.hidden = false;
+}
+
+function closeEventShareModal() {
+  el.eventShareModal.hidden = true;
+}
+
+// Modal: Single Song PDF & Full Setlist / Event Bundle PDF
 function openPdfModal() {
   const song = getCurrentSong();
   if (!song) return;
@@ -1434,7 +2061,14 @@ async function triggerPdfDownload(includeChords) {
   if (!song) return;
   try {
     const keys = getEffectiveSongKeys(song);
+    const isJoint = state.mode === 'joint';
+    const activeEvt = isJoint ? getActiveJointEvent() : null;
+    const headerLabel = isJoint && activeEvt
+      ? `KAOG 联合敬拜 · ${activeEvt.title}`
+      : `${getBrandTitleForCurrentContext()} · ${includeChords ? '敬拜团和弦谱' : '敬拜歌词谱'}`;
+    const cueNote = isJoint && activeEvt ? (activeEvt.cueNotes?.[song.id] || '') : '';
     const enrichedSong = { ...song, title: getDisplaySongTitle(song) };
+
     const info = await downloadSongAsPdf({
       song: enrichedSong,
       origKey: keys.origKey,
@@ -1443,7 +2077,9 @@ async function triggerPdfDownload(includeChords) {
       capo: keys.capo,
       transposeSteps: keys.transposeSteps,
       displayShift: keys.displayShift,
-      includeChords
+      includeChords,
+      headerLabel,
+      cueNote
     });
     closePdfModal();
     if (!info.cancelled) {
@@ -1472,10 +2108,16 @@ async function triggerPdfDownload(includeChords) {
 async function triggerSetlistBundlePdf(includeChords) {
   const setlistSongs = getOrderedSetlistSongs();
   if (setlistSongs.length === 0) {
-    showToast(state.ui.lang === 'en' ? 'Setlist is empty' : '本周歌单为空');
+    showToast(state.ui.lang === 'en' ? 'Setlist is empty' : '歌单为空');
     return;
   }
   try {
+    const isJoint = state.mode === 'joint';
+    const activeEvt = isJoint ? getActiveJointEvent() : null;
+    const bundleLabel = isJoint && activeEvt
+      ? `KAOG联合敬拜-${activeEvt.title}`
+      : `${getBrandTitleForCurrentContext()}-本周歌单`;
+
     const configs = setlistSongs.map((s) => {
       const keys = getEffectiveSongKeys(s);
       return {
@@ -1485,21 +2127,25 @@ async function triggerSetlistBundlePdf(includeChords) {
         playedKey: keys.playedKey,
         capo: keys.capo,
         transposeSteps: keys.transposeSteps,
-        displayShift: keys.displayShift
+        displayShift: keys.displayShift,
+        headerLabel: isJoint && activeEvt
+          ? `KAOG 联合敬拜 · ${activeEvt.title}`
+          : `${getBrandTitleForCurrentContext()} · ${includeChords ? '敬拜团和弦谱' : '敬拜歌词谱'}`,
+        cueNote: isJoint && activeEvt ? (activeEvt.cueNotes?.[s.id] || '') : ''
       };
     });
-    const info = await downloadSetlistBundleAsPdf(configs, includeChords);
+    const info = await downloadSetlistBundleAsPdf(configs, includeChords, bundleLabel);
     closePdfModal();
     if (!info.cancelled) {
       showToast(
         state.ui.lang === 'en'
           ? `Exported ${info.pageCount}-page Setlist PDF: ${info.filename}`
-          : `已打包导出本周歌单（共 ${info.pageCount} 页）：${info.filename}`
+          : `已打包导出整份歌单（共 ${info.pageCount} 页）：${info.filename}`
       );
       logPdfDownloadToCloud({
         user: state.user,
         profile: state.myProfile,
-        song: { id: 'setlist-bundle', title: `本周歌单合集 (${info.pageCount}首)` },
+        song: { id: isJoint ? (activeEvt?.id || 'joint-bundle') : 'setlist-bundle', title: `${bundleLabel} (${info.pageCount}首)` },
         includeChords,
         keyLabel: includeChords ? '歌单含和弦' : '歌单纯歌词'
       }).catch(() => {});
@@ -1510,12 +2156,9 @@ async function triggerSetlistBundlePdf(includeChords) {
   }
 }
 
-// --- CSV / Excel Export Helper (with UTF-8 BOM for clean Chinese Excel opening!) ---
+// --- CSV / Excel Export Helper ---
 function exportRowsToCsv(filename, headers, rows) {
-  const escapeCell = (val) => {
-    const s = String(val ?? '').replace(/"/g, '""');
-    return `"${s}"`;
-  };
+  const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
   const csvLines = [headers.map(escapeCell).join(',')];
   for (const row of rows) {
     csvLines.push(row.map(escapeCell).join(','));
@@ -1548,16 +2191,16 @@ function renderRequestEditModal() {
 
   const displayName = state.myProfile?.name || user.displayName || user.email;
   const { approveUrl } = buildApprovalUrls(user.uid);
-  const mailSubject = encodeURIComponent(`[KAOG中文部和弦谱] 申请编辑权限：${displayName}`);
+  const mailSubject = encodeURIComponent(`[KAOG和弦谱] 申请编辑权限：${displayName}`);
   const mailBody = encodeURIComponent(
-    `管理员您好，\n\n我是 ${displayName} (${user.email})，申请 KAOG中文部敬拜团和弦谱的编辑权限。\n\n请在 Gmail 中点击下方链接一键批准：\n${approveUrl}\n`
+    `管理员您好，\n\n我是 ${displayName} (${user.email})，申请 KAOG 敬拜团和弦谱的编辑权限。\n\n请在 Gmail 中点击下方链接一键批准：\n${approveUrl}\n`
   );
   el.linkMailtoAdmin.href = `mailto:${ADMIN_EMAIL}?subject=${mailSubject}&body=${mailBody}`;
 
   if (req && req.status === 'pending') {
     el.reqStatusBox.innerHTML =
       `⏳ <strong>您的编辑权限申请正在审核中</strong>。<br/>` +
-      `系统已向管理员 <code>${ADMIN_EMAIL}</code> 发送审批邮件，管理员在 Gmail 中点击确认后，您的页面将自动解锁编辑权限。`;
+      `系统已向管理员 <code>${ADMIN_EMAIL}</code> 发送审批邮件，管理员或本部门组长批准后，您的页面将自动解锁编辑权限。`;
     el.reqEditForm.hidden = true;
     el.reqPendingActions.hidden = false;
   } else if (req && req.status === 'rejected') {
@@ -1569,16 +2212,20 @@ function renderRequestEditModal() {
   } else {
     el.reqStatusBox.innerHTML =
       `您目前为 <strong>浏览成员</strong>（可自由看谱、转调、选 Capo 和下载单页 PDF）。<br/>` +
-      `如需新增、编辑或删除教会歌曲，请提交申请，管理员 <code>${ADMIN_EMAIL}</code> 在 <strong>Gmail</strong> 中点确定后即可开启编辑。`;
+      `如需新增、编辑或管理歌单，请提交申请，管理员 <code>${ADMIN_EMAIL}</code> 或本部门组长批准后即可开启编辑。`;
     el.reqEditForm.hidden = false;
     el.reqPendingActions.hidden = true;
   }
 }
 
-// Modal: Admin Center (4 Tabs)
+// Modal: Admin Center (Super Admin sees all 4 tabs; Section Leader sees Tab 1 scoped to their department)
 function openAdminModal(initialTab = null) {
-  if (!state.isAdmin) return;
-  if (initialTab) state.adminActiveTab = initialTab;
+  if (!canOpenAdminPanel()) return;
+  if (!state.isAdmin) {
+    state.adminActiveTab = 'approvals';
+  } else if (initialTab) {
+    state.adminActiveTab = initialTab;
+  }
   renderAdminModal();
   el.adminModal.hidden = false;
 }
@@ -1588,12 +2235,24 @@ function closeAdminModal() {
 }
 
 function setAdminTab(tab) {
+  if (!state.isAdmin && tab !== 'approvals') return;
   state.adminActiveTab = tab;
   renderAdminModal();
 }
 
 function renderAdminModal() {
-  const pending = state.allEditRequests.filter((r) => r.status === 'pending');
+  const superAdmin = state.isAdmin;
+  const pending = getScopedPendingEditRequests();
+
+  el.adminModalTitle.textContent = superAdmin
+    ? '🛡 最高管理员后台（KAOG 全教会）'
+    : `⭐ 部门组长审批（${formatSectionLabel(state.leaderSection, '', 'zh')}）`;
+
+  el.adminTabUsers.hidden = !superAdmin;
+  el.adminTabPdfs.hidden = !superAdmin;
+  el.adminTabTrash.hidden = !superAdmin;
+  el.btnAdminTestEmail.closest('.admin-inline-bar').hidden = !superAdmin;
+
   el.adminTabPendingCount.textContent = String(pending.length);
   el.adminTabUsersCount.textContent = String(state.allUsers.length);
   el.adminTabPdfsCount.textContent = String(state.allPdfDownloads.length);
@@ -1610,22 +2269,27 @@ function renderAdminModal() {
   el.adminPanelTrash.hidden = state.adminActiveTab !== 'trash';
 
   if (state.adminActiveTab === 'approvals') renderAdminApprovalsTab(pending);
-  else if (state.adminActiveTab === 'users') renderAdminUsersTab();
-  else if (state.adminActiveTab === 'pdfs') renderAdminPdfsTab();
-  else if (state.adminActiveTab === 'trash') renderAdminTrashTab();
+  else if (state.adminActiveTab === 'users' && superAdmin) renderAdminUsersTab();
+  else if (state.adminActiveTab === 'pdfs' && superAdmin) renderAdminPdfsTab();
+  else if (state.adminActiveTab === 'trash' && superAdmin) renderAdminTrashTab();
 }
 
 function renderAdminApprovalsTab(pending) {
+  const superAdmin = state.isAdmin;
+  const approverEmail = state.user?.email || ADMIN_EMAIL;
+
   el.adminPendingList.innerHTML = '';
   if (pending.length === 0) {
     el.adminPendingList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:8px 2px;">暂无待审批的编辑申请。</div>`;
   } else {
     for (const req of pending) {
+      const cachedSec = state.userSectionCache[req.uid]?.section || '';
+      const secBadge = cachedSec ? `<span class="section-tag">${escapeHtml(formatSectionLabel(cachedSec, '', 'zh'))}</span>` : '';
       const card = document.createElement('div');
       card.className = 'admin-item';
       card.innerHTML = `
         <div class="admin-item-info">
-          <div class="admin-item-name">${escapeHtml(req.displayName || '未命名用户')}</div>
+          <div class="admin-item-name">${escapeHtml(req.displayName || '未命名用户')} ${secBadge}</div>
           <div class="admin-item-sub">${escapeHtml(req.email)}</div>
           ${req.reason ? `<div class="admin-item-reason">备注：${escapeHtml(req.reason)}</div>` : ''}
         </div>
@@ -1640,11 +2304,11 @@ function renderAdminApprovalsTab(pending) {
       btnOk.addEventListener('click', async () => {
         btnOk.disabled = true;
         try {
-          await adminApproveEditor(req);
+          await adminApproveEditor(req, approverEmail);
           showToast(`已批准 ${req.displayName || req.email} 的编辑权限`);
         } catch (err) {
           console.error(err);
-          showToast('批准失败，请重试');
+          showToast('批准失败，请检查权限或重试');
           btnOk.disabled = false;
         }
       });
@@ -1656,7 +2320,7 @@ function renderAdminApprovalsTab(pending) {
       btnNo.addEventListener('click', async () => {
         btnNo.disabled = true;
         try {
-          await adminRejectRequest(req.uid);
+          await adminRejectRequest(req.uid, approverEmail);
           showToast(`已拒绝 ${req.displayName || req.email} 的申请`);
         } catch (err) {
           console.error(err);
@@ -1670,37 +2334,83 @@ function renderAdminApprovalsTab(pending) {
     }
   }
 
-  const editors = state.allApprovedEditors.filter((e) => e.approved);
+  let editors = state.allApprovedEditors.filter((e) => e.approved);
+  if (!superAdmin && isSectionLeader()) {
+    editors = editors.filter((e) => state.userSectionCache[e.uid]?.section === state.leaderSection);
+  }
+
   el.adminEditorsList.innerHTML = '';
   if (editors.length === 0) {
-    el.adminEditorsList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:8px 2px;">目前仅管理员本人（${ADMIN_EMAIL}）拥有编辑权限。</div>`;
+    el.adminEditorsList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:8px 2px;">暂无已获批编辑同工。</div>`;
   } else {
     for (const ed of editors) {
+      const cachedSec = state.userSectionCache[ed.uid]?.section || '';
+      const secTag = cachedSec ? `<span class="section-tag">${escapeHtml(formatSectionLabel(cachedSec, '', 'zh'))}</span>` : '';
+      const leaderTag = ed.role === 'section_leader' && ed.leaderSection
+        ? `<span class="section-tag" style="color:var(--chord-color);">⭐ ${escapeHtml(formatSectionLabel(ed.leaderSection, '', 'zh'))}组长</span>`
+        : '';
+
       const card = document.createElement('div');
       card.className = 'admin-item';
       card.innerHTML = `
         <div class="admin-item-info">
-          <div class="admin-item-name">${escapeHtml(ed.displayName || ed.email)}</div>
+          <div class="admin-item-name">${escapeHtml(ed.displayName || ed.email)} ${secTag} ${leaderTag}</div>
           <div class="admin-item-sub">${escapeHtml(ed.email)}</div>
         </div>
         <div class="admin-item-actions"></div>
       `;
       const actions = card.querySelector('.admin-item-actions');
-      const btnRevoke = document.createElement('button');
-      btnRevoke.type = 'button';
-      btnRevoke.className = 'btn btn-danger';
-      btnRevoke.textContent = '撤销权限';
-      btnRevoke.addEventListener('click', async () => {
-        if (!confirm(`确定要撤销 ${ed.displayName || ed.email} 的编辑权限吗？`)) return;
-        try {
-          await adminRevokeEditor(ed.uid);
-          showToast(`已撤销 ${ed.email} 的编辑权限`);
-        } catch (err) {
-          console.error(err);
-          showToast('撤销失败，请重试');
-        }
-      });
-      actions.append(btnRevoke);
+
+      // Super Admin can appoint/change Section Leader tier!
+      if (superAdmin) {
+        const roleSelect = document.createElement('select');
+        roleSelect.className = 'leader-role-select';
+        roleSelect.title = '指派部门组长或普通编辑';
+        const curVal = ed.role === 'section_leader' && ed.leaderSection ? `leader:${ed.leaderSection}` : 'editor';
+        roleSelect.innerHTML = `
+          <option value="editor"${curVal === 'editor' ? ' selected' : ''}>普通编辑</option>
+          <option value="leader:Chinese"${curVal === 'leader:Chinese' ? ' selected' : ''}>⭐ 中文部组长</option>
+          <option value="leader:English"${curVal === 'leader:English' ? ' selected' : ''}>⭐ 英文部组长</option>
+          <option value="leader:Tamil"${curVal === 'leader:Tamil' ? ' selected' : ''}>⭐ 淡米尔部组长</option>
+        `;
+        roleSelect.addEventListener('change', async () => {
+          const val = roleSelect.value;
+          try {
+            if (val.startsWith('leader:')) {
+              const sec = val.split(':')[1];
+              await adminSetEditorRole(ed, 'section_leader', sec);
+              showToast(`已指派 ${ed.displayName || ed.email} 为${formatSectionLabel(sec, '', 'zh')}组长`);
+            } else {
+              await adminSetEditorRole(ed, 'editor', '');
+              showToast(`已将 ${ed.displayName || ed.email} 设为普通编辑`);
+            }
+          } catch (err) {
+            console.error(err);
+            showToast('更新职务失败');
+          }
+        });
+        actions.append(roleSelect);
+      }
+
+      // Section Leaders cannot revoke other Section Leaders (enforced by Firestore rules too!)
+      if (superAdmin || ed.role !== 'section_leader') {
+        const btnRevoke = document.createElement('button');
+        btnRevoke.type = 'button';
+        btnRevoke.className = 'btn btn-danger';
+        btnRevoke.textContent = '撤销权限';
+        btnRevoke.addEventListener('click', async () => {
+          if (!confirm(`确定要撤销 ${ed.displayName || ed.email} 的编辑权限吗？`)) return;
+          try {
+            await adminRevokeEditor(ed.uid, approverEmail);
+            showToast(`已撤销 ${ed.email} 的编辑权限`);
+          } catch (err) {
+            console.error(err);
+            showToast('撤销失败，请重试');
+          }
+        });
+        actions.append(btnRevoke);
+      }
+
       el.adminEditorsList.appendChild(card);
     }
   }
@@ -1854,11 +2564,12 @@ function renderAdminTrashTab() {
   }
 
   for (const song of state.trashedSongs) {
+    const secTag = `<span class="section-tag">${escapeHtml(formatSectionLabel(song.section || 'Chinese', '', 'zh'))}</span>`;
     const card = document.createElement('div');
     card.className = 'admin-item';
     card.innerHTML = `
       <div class="admin-item-info">
-        <div class="admin-item-name">《${escapeHtml(song.title)}》 <span class="key-pill">${escapeHtml(song.originalKey)}</span></div>
+        <div class="admin-item-name">《${escapeHtml(song.title)}》 <span class="key-pill">${escapeHtml(song.originalKey)}</span> ${secTag}</div>
         <div class="admin-item-sub">${escapeHtml(song.artist || '')}</div>
         <div class="visit-meta">
           <span>🗑 删除人：${escapeHtml(song.deletedBy || '未知')}</span>
@@ -1907,7 +2618,7 @@ function renderAdminTrashTab() {
   }
 }
 
-// Consume saved Gmail deep-link review params (survives OAuth redirect!)
+// Consume saved Gmail deep-link review params
 async function handlePendingGmailReview() {
   let saved = null;
   try {
@@ -1987,7 +2698,7 @@ function bindEvents() {
     }
   });
 
-  // Post-Login Language Choice Buttons
+  // Post-Login 3-Language Choice Gate (Chinese | English | Tamil)
   async function selectInitialLanguage(lang) {
     state.ui.lang = lang;
     safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
@@ -1999,15 +2710,183 @@ function bindEvents() {
   }
   el.btnChooseZh.addEventListener('click', () => selectInitialLanguage('zh'));
   el.btnChooseEn.addEventListener('click', () => selectInitialLanguage('en'));
+  el.btnChooseTa.addEventListener('click', () => selectInitialLanguage('ta'));
 
-  // Header Single-Language Switcher
+  // Header Single-Language Switcher (cycles zh -> en -> ta -> zh)
   el.btnLangToggle.addEventListener('click', () => {
-    state.ui.lang = state.ui.lang === 'en' ? 'zh' : 'en';
+    const order = ['zh', 'en', 'ta'];
+    const nextIdx = (order.indexOf(state.ui.lang) + 1) % order.length;
+    state.ui.lang = order[nextIdx];
     safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
     saveUiPrefs();
     applySingleLanguageToGates();
     renderAll();
-    showToast(state.ui.lang === 'en' ? 'Switched to English' : '已切换为简体中文');
+    const labelMap = { zh: '已切换为简体中文', en: 'Switched to English', ta: 'தமிழுக்கு மாற்றப்பட்டது' };
+    showToast(labelMap[state.ui.lang]);
+  });
+
+  // Dedicated Joint Worship Portal Enter / Exit Buttons
+  el.btnToggleJointMode.addEventListener('click', () => {
+    setAppMode(state.mode === 'joint' ? 'normal' : 'joint');
+    showToast(
+      state.mode === 'joint'
+        ? (state.ui.lang === 'en' ? 'Entered Joint Worship Hub' : '已进入「联合敬拜中心」')
+        : (state.ui.lang === 'en' ? 'Returned to Normal Section Worship' : `已退出联合敬拜，回到${getBrandTitleForCurrentContext()}`)
+    );
+  });
+
+  el.btnHeaderJoint.addEventListener('click', () => {
+    setAppMode(state.mode === 'joint' ? 'normal' : 'joint');
+  });
+
+  el.btnExitJointBanner.addEventListener('click', () => {
+    setAppMode('normal');
+    showToast(state.ui.lang === 'en' ? 'Returned to Normal Section Worship' : `已退出联合敬拜，回到${getBrandTitleForCurrentContext()}`);
+  });
+
+  // Super Admin Department Switcher (Normal Mode only)
+  el.selectAdminSection.addEventListener('change', (e) => {
+    if (!state.isAdmin) return;
+    state.activeSection = e.target.value;
+    state.ui.currentSongId = null;
+    subscribeToActiveSectionSetlist();
+    ensureCurrentSongSelected();
+    renderAll();
+    showToast(`已切换至：${getBrandTitleForCurrentContext()}`);
+  });
+
+  // Joint Worship Event Controls
+  el.jointEventSelect.addEventListener('change', (e) => {
+    state.activeJointEventId = e.target.value || null;
+    const evtSongs = getOrderedSetlistSongs();
+    state.ui.currentSongId = evtSongs[0]?.id || state.ui.currentSongId;
+    renderAll();
+  });
+
+  el.btnNewJointEvent.addEventListener('click', () => openJointEventModal(null));
+  el.btnEditJointEvent.addEventListener('click', () => {
+    const evt = getActiveJointEvent();
+    if (evt) openJointEventModal(evt);
+  });
+  el.btnShareJointEvent.addEventListener('click', openEventShareModal);
+
+  // Joint Worship Cross-Department Song Filter Pills
+  document.querySelectorAll('#joint-dept-filter .dept-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.jointDeptFilter = btn.dataset.dept || 'ALL';
+      applyUiPreferences();
+      renderSidebar();
+    });
+  });
+
+  // Joint Worship Cue Note Quick Edit
+  el.btnEditCue.addEventListener('click', async () => {
+    if (!requireEditPermission()) return;
+    const evt = getActiveJointEvent();
+    const song = getCurrentSong();
+    if (!evt || !song) return;
+    const currentCue = evt.cueNotes?.[song.id] || '';
+    const promptMsg = state.ui.lang === 'en'
+      ? `Enter transition / worship cue note for "${getDisplaySongTitle(song)}" (leave empty to clear):`
+      : `请输入《${getDisplaySongTitle(song)}》在本场联合活动的转场/敬拜提示（留空清除）：`;
+    const next = prompt(promptMsg, currentCue);
+    if (next === null) return;
+    const nextCues = { ...(evt.cueNotes || {}) };
+    if (next.trim()) nextCues[song.id] = next.trim().slice(0, 500);
+    else delete nextCues[song.id];
+    try {
+      await saveJointEventToCloud({ ...evt, cueNotes: nextCues }, state.user.email);
+      showToast(state.ui.lang === 'en' ? 'Cue note saved!' : '转场提示已同步给全团！');
+    } catch (err) {
+      console.error(err);
+      showToast('保存提示失败');
+    }
+  });
+
+  // Joint Worship Multilingual Section Filter Buttons
+  document.querySelectorAll('#joint-lang-filter button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.jointLangSectionFilter = btn.dataset.seclang || 'ALL';
+      renderStage();
+    });
+  });
+
+  // Joint Event Create / Edit / Delete Modal Events
+  el.btnCloseJointModal.addEventListener('click', closeJointEventModal);
+  el.btnCancelJointModal.addEventListener('click', closeJointEventModal);
+  el.jointEventModal.addEventListener('click', (e) => {
+    if (e.target === el.jointEventModal) closeJointEventModal();
+  });
+
+  el.jointEventForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!requireEditPermission()) return;
+    const existingId = el.editJointEventId.value;
+    const existingEvt = existingId ? state.jointEvents.find((ev) => ev.id === existingId) : null;
+    const id = existingId || `evt-${Date.now()}`;
+    const title = el.inputEventTitle.value.trim();
+    if (!title) return;
+    const date = el.inputEventDate.value.trim();
+    const roster = el.inputEventRoster.value.trim();
+    const checkedSecs = [...document.querySelectorAll('input[name="eventSections"]:checked')].map((c) => c.value);
+    const sections = checkedSecs.length > 0 ? checkedSecs : ['Chinese', 'English', 'Tamil'];
+
+    try {
+      await saveJointEventToCloud(
+        {
+          id,
+          title,
+          date,
+          sections,
+          roster,
+          songIds: existingEvt?.songIds || [],
+          eventKeys: existingEvt?.eventKeys || {},
+          cueNotes: existingEvt?.cueNotes || {},
+          guestInviteEnabled: true,
+          archived: false
+        },
+        state.user.email
+      );
+      state.activeJointEventId = id;
+      closeJointEventModal();
+      showToast(existingId ? `已更新联合活动「${title}」` : `已新建联合活动「${title}」，现在可从全教会歌库直接拉歌！`);
+    } catch (err) {
+      console.error(err);
+      showToast('保存联合活动失败');
+    }
+  });
+
+  el.btnDeleteJointEvent.addEventListener('click', async () => {
+    const id = el.editJointEventId.value;
+    if (!id || !canDeleteJointEvent()) return;
+    const evt = state.jointEvents.find((ev) => ev.id === id);
+    if (!confirm(`确定删除联合活动「${evt?.title || id}」吗？（不会删除任何歌曲本身）`)) return;
+    try {
+      await deleteJointEventFromCloud(id);
+      if (state.activeJointEventId === id) state.activeJointEventId = null;
+      closeJointEventModal();
+      showToast('已删除该联合活动');
+    } catch (err) {
+      console.error(err);
+      showToast('删除活动失败，请检查权限');
+    }
+  });
+
+  // Event QR Share Modal
+  el.btnCloseShareModal.addEventListener('click', closeEventShareModal);
+  el.eventShareModal.addEventListener('click', (e) => {
+    if (e.target === el.eventShareModal) closeEventShareModal();
+  });
+  el.btnCopyEventUrl.addEventListener('click', async () => {
+    const url = el.eventShareUrl.value;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(state.ui.lang === 'en' ? 'Event link copied!' : '联合活动链接已复制！');
+    } catch {
+      el.eventShareUrl.select();
+      document.execCommand('copy');
+      showToast('联合活动链接已复制！');
+    }
   });
 
   // Profile Onboarding / Self-Edit Form
@@ -2054,14 +2933,21 @@ function bindEvents() {
       if (state.editingOwnProfile && state.myProfile) {
         state.myProfile = await updateMyUserProfile(state.user, state.myProfile, { name, section, otherSection });
         state.editingOwnProfile = false;
+        const nextSec = sectionFromProfile(state.myProfile);
+        if (nextSec !== state.activeSection) {
+          state.activeSection = nextSec;
+          if (el.selectAdminSection) el.selectAdminSection.value = nextSec;
+          subscribeToActiveSectionSetlist();
+        }
         showOnlyGate('app');
-        renderUserRoleUi();
+        ensureCurrentSongSelected();
+        renderAll();
         showToast(isEn ? 'Profile updated!' : '个人资料已更新！');
       } else {
         const profile = await createUserProfile(state.user, { name, section, otherSection });
         state.myProfile = profile;
         await startAuthenticatedAppSession(state.user);
-        showToast(isEn ? `Welcome, ${name}!` : `欢迎 ${name}！资料已保存`);
+        showToast(isEn ? `Welcome, ${name}!` : `欢迎 ${name}！已进入${getBrandTitleForCurrentContext()}`);
       }
     } catch (err) {
       console.error('Save profile error:', err);
@@ -2116,8 +3002,9 @@ function bindEvents() {
     renderSidebar();
   });
 
-  // Setlist Sort Mode Toggle (Custom Worship Flow vs Auto Chinese/Pinyin/EN)
+  // Setlist Sort Mode Toggle (Normal Mode only)
   el.btnSetlistSortMode.addEventListener('click', async () => {
+    if (state.mode === 'joint') return;
     const nextMode = state.setlistSortMode === 'alpha' ? 'custom' : 'alpha';
     state.setlistSortMode = nextMode;
     applyUiPreferences();
@@ -2126,6 +3013,7 @@ function bindEvents() {
     if (canEditSongs()) {
       try {
         await saveSetlistConfigToCloud(
+          state.activeSection,
           { songIds: state.setlist, setlistKeys: state.setlistKeys, sortMode: nextMode },
           state.user.email
         );
@@ -2138,30 +3026,49 @@ function bindEvents() {
     );
   });
 
-  el.btnBundlePdf.addEventListener('click', () => {
-    openPdfModal();
-  });
+  el.btnBundlePdf.addEventListener('click', () => openPdfModal());
 
-  // Broadcast Weekly Sunday Key for Current Song
+  // Broadcast Sunday Key (Normal Mode) OR Event Key (Joint Worship Mode)
   el.btnBroadcastKey.addEventListener('click', async () => {
     if (!requireEditPermission()) return;
     const song = getCurrentSong();
     if (!song) return;
     const keys = getEffectiveSongKeys(song);
+
+    if (state.mode === 'joint') {
+      const evt = getActiveJointEvent();
+      if (!evt) {
+        showToast('请先新建联合活动');
+        return;
+      }
+      const nextKeys = { ...(evt.eventKeys || {}), [song.id]: keys.soundingKey };
+      const nextIds = (evt.songIds || []).includes(song.id) ? evt.songIds : [...(evt.songIds || []), song.id];
+      try {
+        await saveJointEventToCloud({ ...evt, songIds: nextIds, eventKeys: nextKeys }, state.user.email);
+        getSongPref(song.id).transpose = null;
+        saveSongPrefs();
+        showToast(`📢 已设为本场活动定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`);
+      } catch (err) {
+        console.error(err);
+        showToast('设置活动定调失败');
+      }
+      return;
+    }
+
     const nextKeys = { ...state.setlistKeys, [song.id]: keys.soundingKey };
     const nextSetlist = state.setlist.includes(song.id) ? state.setlist : [...state.setlist, song.id];
     try {
       await saveSetlistConfigToCloud(
+        state.activeSection,
         { songIds: nextSetlist, setlistKeys: nextKeys, sortMode: state.setlistSortMode },
         state.user.email
       );
-      // Clear local override so this user also sees broadcast sync badge
       getSongPref(song.id).transpose = null;
       saveSongPrefs();
       showToast(
         state.ui.lang === 'en'
           ? `📢 Broadcast Sunday Key: ${keys.soundingKey} for "${song.title}"`
-          : `📢 已广播本周主日定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`
+          : `📢 已广播本部门主日定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`
       );
     } catch (err) {
       console.error(err);
@@ -2401,7 +3308,7 @@ function bindEvents() {
     if (!state.pendingReviewTarget) return;
     el.btnGmailApprove.disabled = true;
     try {
-      await adminApproveEditor(state.pendingReviewTarget);
+      await adminApproveEditor(state.pendingReviewTarget, state.user?.email || ADMIN_EMAIL);
       showToast(`✅ 已批准 ${state.pendingReviewTarget.displayName || state.pendingReviewTarget.email} 的编辑权限！`);
       closeGmailReviewModal();
     } catch (err) {
@@ -2415,7 +3322,7 @@ function bindEvents() {
     if (!state.pendingReviewTarget) return;
     el.btnGmailReject.disabled = true;
     try {
-      await adminRejectRequest(state.pendingReviewTarget.uid);
+      await adminRejectRequest(state.pendingReviewTarget.uid, state.user?.email || ADMIN_EMAIL);
       showToast('已拒绝该申请');
       closeGmailReviewModal();
     } catch (err) {
@@ -2428,17 +3335,18 @@ function bindEvents() {
 
   el.btnResetDefaults.addEventListener('click', async () => {
     if (!state.isAdmin) return;
-    if (!confirm(`确定将内置的 ${DEFAULT_SONGS.length} 首示例歌曲同步恢复到云端吗？（自建歌曲将保留）`)) return;
+    if (!confirm(`确定将内置的 ${DEFAULT_SONGS.length} 首中文部示例歌曲同步恢复到云端吗？（自建歌曲将保留）`)) return;
     try {
       for (const def of DEFAULT_SONGS) {
-        await saveSongToCloud(def, state.user.email);
+        await saveSongToCloud({ ...def, section: 'Chinese' }, state.user.email);
       }
       const mergedSetlist = [...new Set([...state.setlist, ...DEFAULT_SETLIST_IDS])];
       await saveSetlistConfigToCloud(
+        'Chinese',
         { songIds: mergedSetlist, setlistKeys: state.setlistKeys, sortMode: state.setlistSortMode },
         state.user.email
       );
-      showToast(`已恢复默认 ${DEFAULT_SONGS.length} 首示例歌曲至云端`);
+      showToast(`已恢复中文部默认 ${DEFAULT_SONGS.length} 首示例歌曲至云端`);
     } catch (err) {
       console.error(err);
       showToast('恢复失败，请重试');
@@ -2577,6 +3485,7 @@ function bindEvents() {
     const artist = el.inputArtist.value.trim();
     const originalKey = el.inputKey.value;
     const tempo = el.inputTempo.value.trim();
+    const section = el.inputSongSection.value || (state.mode === 'joint' ? 'Joint' : state.activeSection);
     const content = el.inputContent.value.trim();
 
     if (!title || !content) return;
@@ -2584,19 +3493,18 @@ function bindEvents() {
     el.btnSaveSong.disabled = true;
     el.btnSaveSong.textContent = state.ui.lang === 'en' ? 'Saving...' : '正在匹配英文歌名并保存...';
     try {
-      // Automatically find official English title in parentheses for Chinese songs!
       if (/[\u4e00-\u9fff]/.test(title)) {
         title = await enrichChineseTitleWithEnglish(title, artist);
       }
       const editorLabel = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
-      await saveSongToCloud({ id, title, artist, originalKey, tempo, content }, editorLabel);
+      await saveSongToCloud({ id, title, artist, originalKey, tempo, section, content }, editorLabel);
       state.ui.currentSongId = id;
       saveUiPrefs();
       closeSongModal();
       showToast(
         el.editSongId.value
-          ? (state.ui.lang === 'en' ? `Updated "${title}"` : `已更新《${title}》（全教会云端已同步）`)
-          : (state.ui.lang === 'en' ? `Added "${title}"` : `已新增《${title}》（全教会云端已同步）`)
+          ? (state.ui.lang === 'en' ? `Updated "${title}"` : `已更新《${title}》（云端已同步）`)
+          : (state.ui.lang === 'en' ? `Added "${title}"` : `已新增《${title}》至${formatSectionLabel(section, '', 'zh')}`)
       );
     } catch (err) {
       console.error(err);
@@ -2614,7 +3522,9 @@ function bindEvents() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (e.key === 'Escape') {
-      if (!el.gmailReviewModal.hidden) closeGmailReviewModal();
+      if (!el.eventShareModal.hidden) closeEventShareModal();
+      else if (!el.jointEventModal.hidden) closeJointEventModal();
+      else if (!el.gmailReviewModal.hidden) closeGmailReviewModal();
       else if (!el.adminModal.hidden) closeAdminModal();
       else if (!el.reqEditModal.hidden) closeRequestEditModal();
       else if (!el.pdfModal.hidden) closePdfModal();
@@ -2638,7 +3548,7 @@ function registerSW() {
 }
 
 async function init() {
-  capturePendingReviewParams();
+  capturePendingUrlParams();
   loadPersonalPrefs();
   applySingleLanguageToGates();
   applyUiPreferences();
