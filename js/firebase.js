@@ -144,6 +144,64 @@ export function getSetlistDocIdForSection(section) {
   return 'setlist'; // Chinese (and legacy compatibility)
 }
 
+export function sanitizeSafeHttpUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  let normalized = raw;
+  if (/^(?:www\.)?(?:youtube\.com|youtu\.be|music\.youtube\.com)\//i.test(normalized)) {
+    normalized = `https://${normalized}`;
+  }
+  if (!/^https?:\/\//i.test(normalized)) return '';
+  return normalized.slice(0, 300);
+}
+
+function sanitizeBoundedMap(obj, maxEntries, minValLen, maxValLen, transformVal = null) {
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (count >= maxEntries) break;
+    if (typeof k !== 'string' || k.length < 1 || k.length > 128) continue;
+    if (typeof v !== 'string') continue;
+    const val = transformVal ? transformVal(v) : v.trim().slice(0, maxValLen);
+    if (val.length >= minValLen && val.length <= maxValLen) {
+      out[k] = val;
+      count++;
+    }
+  }
+  return out;
+}
+
+function sanitizeServingRolesList(list) {
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (out.length >= 12) break;
+    const clean = String(item || '').trim().slice(0, 40);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function sanitizeRosterNamesMap(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(obj)) {
+    if (count >= 12) break;
+    const cleanKey = String(k || '').trim().slice(0, 128);
+    const cleanVal = String(v || '').trim().slice(0, 120);
+    if (cleanKey && cleanVal) {
+      out[cleanKey] = cleanVal;
+      count++;
+    }
+  }
+  return out;
+}
+
 export function subscribeSetlistConfig(section, onUpdate, onError) {
   const docId = getSetlistDocIdForSection(section);
   return onSnapshot(
@@ -154,7 +212,11 @@ export function subscribeSetlistConfig(section, onUpdate, onError) {
         onUpdate({
           songIds: Array.isArray(d.songIds) ? d.songIds : [],
           setlistKeys: d.setlistKeys && typeof d.setlistKeys === 'object' ? d.setlistKeys : {},
-          sortMode: d.sortMode === 'alpha' ? 'alpha' : 'custom'
+          sortMode: d.sortMode === 'alpha' ? 'alpha' : 'custom',
+          cueNotes: d.cueNotes && typeof d.cueNotes === 'object' ? d.cueNotes : {},
+          youtubeLinks: d.youtubeLinks && typeof d.youtubeLinks === 'object' ? d.youtubeLinks : {},
+          servingRoles: Array.isArray(d.servingRoles) ? d.servingRoles : null,
+          rosterNames: d.rosterNames && typeof d.rosterNames === 'object' ? d.rosterNames : {}
         });
       } else {
         onUpdate(null);
@@ -282,22 +344,33 @@ export async function adminPermanentlyDeleteSong(songId) {
   await deleteDoc(doc(db, 'songs', songId));
 }
 
-export async function saveSetlistConfigToCloud(section, { songIds, setlistKeys = {}, sortMode = 'custom' }, userEmail) {
+export async function saveSetlistConfigToCloud(
+  section,
+  { songIds, setlistKeys = {}, sortMode = 'custom', cueNotes, youtubeLinks, servingRoles, rosterNames },
+  userEmail
+) {
   const docId = getSetlistDocIdForSection(section);
   const cleanIds = (songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 200);
-  const cleanKeys = {};
-  for (const [k, v] of Object.entries(setlistKeys || {})) {
-    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string' && v.length > 0 && v.length <= 12) {
-      cleanKeys[k] = v;
-    }
-  }
-  await setDoc(doc(db, 'config', docId), {
+  const cleanKeys = sanitizeBoundedMap(setlistKeys, 200, 1, 12);
+  const payload = {
     songIds: cleanIds,
     setlistKeys: cleanKeys,
     sortMode: sortMode === 'alpha' ? 'alpha' : 'custom',
     updatedAt: Date.now(),
     updatedBy: String(userEmail || 'editor').slice(0, 150)
-  });
+  };
+  if (cueNotes && typeof cueNotes === 'object') {
+    payload.cueNotes = sanitizeBoundedMap(cueNotes, 200, 1, 500);
+  }
+  if (youtubeLinks && typeof youtubeLinks === 'object') {
+    payload.youtubeLinks = sanitizeBoundedMap(youtubeLinks, 200, 1, 300, sanitizeSafeHttpUrl);
+  }
+  const cleanRoles = sanitizeServingRolesList(servingRoles);
+  if (cleanRoles !== null) payload.servingRoles = cleanRoles;
+  const cleanRoster = sanitizeRosterNamesMap(rosterNames);
+  if (cleanRoster !== null) payload.rosterNames = cleanRoster;
+
+  await setDoc(doc(db, 'config', docId), payload);
 }
 
 export async function seedCloudSongsIfEmpty(defaultSongs, defaultSetlistIds, userEmail) {
@@ -330,6 +403,10 @@ export function subscribeSundaySetlists(onUpdate, onError) {
           songIds: Array.isArray(data.songIds) ? data.songIds : [],
           setlistKeys: data.setlistKeys && typeof data.setlistKeys === 'object' ? data.setlistKeys : {},
           sortMode: data.sortMode === 'alpha' ? 'alpha' : 'custom',
+          cueNotes: data.cueNotes && typeof data.cueNotes === 'object' ? data.cueNotes : {},
+          youtubeLinks: data.youtubeLinks && typeof data.youtubeLinks === 'object' ? data.youtubeLinks : {},
+          servingRoles: Array.isArray(data.servingRoles) ? data.servingRoles : null,
+          rosterNames: data.rosterNames && typeof data.rosterNames === 'object' ? data.rosterNames : {},
           updatedAt: data.updatedAt || 0,
           updatedBy: data.updatedBy || ''
         };
@@ -343,7 +420,7 @@ export function subscribeSundaySetlists(onUpdate, onError) {
 export async function saveSundaySetlistForDateToCloud(
   section,
   dateStr,
-  { songIds = [], setlistKeys = {}, sortMode = 'custom' },
+  { songIds = [], setlistKeys = {}, sortMode = 'custom', cueNotes, youtubeLinks, servingRoles, rosterNames },
   userEmail
 ) {
   const validSec = ['Chinese', 'English', 'Tamil'].includes(section) ? section : 'Chinese';
@@ -352,13 +429,8 @@ export async function saveSundaySetlistForDateToCloud(
   }
   const docId = `${validSec}_${dateStr}`;
   const cleanIds = (songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 200);
-  const cleanKeys = {};
-  for (const [k, v] of Object.entries(setlistKeys || {})) {
-    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string' && v.length > 0 && v.length <= 12) {
-      cleanKeys[k] = v;
-    }
-  }
-  await setDoc(doc(db, 'sundaySetlists', docId), {
+  const cleanKeys = sanitizeBoundedMap(setlistKeys, 200, 1, 12);
+  const payload = {
     section: validSec,
     date: dateStr,
     songIds: cleanIds,
@@ -366,7 +438,19 @@ export async function saveSundaySetlistForDateToCloud(
     sortMode: sortMode === 'alpha' ? 'alpha' : 'custom',
     updatedAt: Date.now(),
     updatedBy: String(userEmail || 'editor').slice(0, 150)
-  });
+  };
+  if (cueNotes && typeof cueNotes === 'object') {
+    payload.cueNotes = sanitizeBoundedMap(cueNotes, 200, 1, 500);
+  }
+  if (youtubeLinks && typeof youtubeLinks === 'object') {
+    payload.youtubeLinks = sanitizeBoundedMap(youtubeLinks, 200, 1, 300, sanitizeSafeHttpUrl);
+  }
+  const cleanRoles = sanitizeServingRolesList(servingRoles);
+  if (cleanRoles !== null) payload.servingRoles = cleanRoles;
+  const cleanRoster = sanitizeRosterNamesMap(rosterNames);
+  if (cleanRoster !== null) payload.rosterNames = cleanRoster;
+
+  await setDoc(doc(db, 'sundaySetlists', docId), payload);
 }
 
 // --- Joint Worship Events (Exclusively used inside Joint Worship Hub) ---
@@ -386,7 +470,10 @@ export function subscribeJointEvents(onUpdate, onError) {
           songIds: Array.isArray(data.songIds) ? data.songIds : [],
           eventKeys: data.eventKeys && typeof data.eventKeys === 'object' ? data.eventKeys : {},
           cueNotes: data.cueNotes && typeof data.cueNotes === 'object' ? data.cueNotes : {},
+          youtubeLinks: data.youtubeLinks && typeof data.youtubeLinks === 'object' ? data.youtubeLinks : {},
           roster: data.roster || '',
+          servingRoles: Array.isArray(data.servingRoles) ? data.servingRoles : null,
+          rosterNames: data.rosterNames && typeof data.rosterNames === 'object' ? data.rosterNames : {},
           guestInviteEnabled: data.guestInviteEnabled !== false,
           archived: data.archived === true,
           archivedAt: data.archivedAt || 0,
@@ -406,19 +493,9 @@ export function subscribeJointEvents(onUpdate, onError) {
 export async function saveJointEventToCloud(evt, userLabel) {
   const cleanIds = (evt.songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 100);
   const cleanSections = (evt.sections || ['Chinese', 'English', 'Tamil']).slice(0, 10);
-  const cleanKeys = {};
-  for (const [k, v] of Object.entries(evt.eventKeys || {})) {
-    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string' && v.length > 0 && v.length <= 12) {
-      cleanKeys[k] = v;
-    }
-  }
-  const cleanCues = {};
-  for (const [k, v] of Object.entries(evt.cueNotes || {})) {
-    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string') {
-      const trimmed = v.trim().slice(0, 500);
-      if (trimmed) cleanCues[k] = trimmed;
-    }
-  }
+  const cleanKeys = sanitizeBoundedMap(evt.eventKeys, 100, 1, 12);
+  const cleanCues = sanitizeBoundedMap(evt.cueNotes, 100, 1, 500);
+  const cleanYts = sanitizeBoundedMap(evt.youtubeLinks, 100, 1, 300, sanitizeSafeHttpUrl);
 
   const payload = {
     title: String(evt.title || 'KAOG 联合敬拜').trim().slice(0, 120),
@@ -427,12 +504,18 @@ export async function saveJointEventToCloud(evt, userLabel) {
     songIds: cleanIds,
     eventKeys: cleanKeys,
     cueNotes: cleanCues,
+    youtubeLinks: cleanYts,
     roster: String(evt.roster || '').trim().slice(0, 3000),
     guestInviteEnabled: evt.guestInviteEnabled !== false,
     archived: evt.archived === true,
     updatedAt: Date.now(),
     updatedBy: String(userLabel || 'leader').slice(0, 150)
   };
+  const cleanRoles = sanitizeServingRolesList(evt.servingRoles);
+  if (cleanRoles !== null) payload.servingRoles = cleanRoles;
+  const cleanRoster = sanitizeRosterNamesMap(evt.rosterNames);
+  if (cleanRoster !== null) payload.rosterNames = cleanRoster;
+
   if (evt.archivedAt) payload.archivedAt = evt.archivedAt;
   if (evt.archivedBy) payload.archivedBy = String(evt.archivedBy).slice(0, 150);
   if (typeof evt.restoreDismissed === 'boolean') payload.restoreDismissed = evt.restoreDismissed;
