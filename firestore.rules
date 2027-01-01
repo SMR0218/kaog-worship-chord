@@ -1,0 +1,652 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — KAOG WorshipChord (Multi-Department + Joint Events)
+// ===============================================================
+//
+// Authority & Roles:
+//   - Super Admin: Verified email == 'sohminruii@gmail.com'
+//     (request.auth.token.email_verified == true). Always has active access,
+//     can manage all departments, assign/revoke section_leaders, list all users,
+//     restore/hard-delete trashed songs, kick/restore users, and read audit logs.
+//   - Active Member: Authenticated user whose users/{uid} document exists,
+//     has profileCompleted == true, and has kicked != true.
+//   - Un-onboarded User: Authenticated user without a completed users/{uid}
+//     profile; allowed to get/create their own users/{uid} doc only, and
+//     blocked from reading songs/config/jointEvents, editing, editRequests, or
+//     pdfDownloads.
+//   - Approved Editor: Active Member (completed profile, not kicked) whose
+//     approvedEditors/{request.auth.uid} exists and has approved == true.
+//     Can create/edit/soft-delete active songs, update department/default
+//     setlists, and create/update jointEvents, but cannot restore trashed songs,
+//     permanently hard-delete songs, or delete jointEvents.
+//   - Section Leader: Approved Editor whose approvedEditors/{request.auth.uid}
+//     has role == 'section_leader' and leaderSection in ['Chinese', 'English',
+//     'Tamil']. Delegated departmental reviewer who can list editRequests and
+//     approvedEditors, get individual users/{uid} docs to check applicant
+//     sections, approve/update/revoke normal 'editor' roles (never creating,
+//     modifying, or deleting a 'section_leader') and review editRequests
+//     strictly for users in their own leaderSection, and delete jointEvents.
+//   - Kicked User: User with users/{uid}.kicked == true; blocked from reading
+//     songs/config/jointEvents, editing, acting as section_leader, submitting or
+//     re-applying editRequests, updating their users/{uid} doc, or logging
+//     pdfDownloads.
+//
+// Collection: songs
+// Document ID: {songId} (string, 1..128 chars)
+// Fields:
+//   - title: string (required, 1..120 chars) - Song title
+//   - artist: string (required, 0..120 chars) - Artist / worship band
+//   - originalKey: string (required, 1..12 chars) - Original musical key
+//   - tempo: string (required, 0..50 chars) - Tempo / time signature text
+//   - content: string (required, 1..30000 chars) - ChordPro sheet content
+//   - updatedAt: int (> 0) or timestamp (required) - Last modification time
+//   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
+//   - section: string (optional, enum ['Chinese', 'English', 'Tamil', 'Joint']) - Department tag
+//   - deleted: bool (optional) - Soft-delete / Trash flag (must be false/absent on create)
+//   - deletedAt: int (> 0) or timestamp (optional) - Soft-delete timestamp
+//   - deletedBy: string (optional, 0..150 chars) - Who moved song to Trash
+//
+// Collection: config
+// Document ID: 'setlist', 'setlist_Chinese', 'setlist_English', or 'setlist_Tamil'
+// Fields:
+//   - songIds: list of string song IDs (required, size <= 200)
+//   - updatedAt: int (> 0) or timestamp (required) - Last modification time
+//   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
+//   - setlistKeys: map<songId, soundingKey> (optional, size <= 200) - Broadcast keys per song
+//   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
+//
+// Collection: jointEvents
+// Document ID: {eventId} (string, 1..128 chars)
+// Fields:
+//   - title: string (required, 1..120 chars) - Joint worship event title
+//   - date: string (required, 0..40 chars) - Event date label or ISO date
+//   - sections: list of strings (required, size <= 10, each 1..40 chars) - Participating sections
+//   - songIds: list of string song IDs (required, size <= 100) - Event song lineup
+//   - updatedAt: int (> 0) or timestamp (required) - Last modification time
+//   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
+//   - eventKeys: map<songId, soundingKey> (optional, size <= 100, keys 1..128, values 1..12)
+//   - cueNotes: map<songId, note> (optional, size <= 100, keys 1..128, values 0..500)
+//   - roster: string (optional, 0..3000 chars) - Serving team roster / notes
+//   - guestInviteEnabled: bool (optional) - Whether guest invite UI flag is enabled
+//   - archived: bool (optional) - Whether the joint event is archived
+//
+// Collection: approvedEditors
+// Document ID: {uid} (Firebase Auth UID of the editor)
+// Contains PII (email, displayName) — owner get, admin full access, and
+// delegated section_leader list + section-scoped get/editor management.
+// Fields:
+//   - uid: string (required, immutable, == {uid}, 1..128 chars)
+//   - email: string (required, valid email, 3..254 chars)
+//   - displayName: string (required, 0..120 chars)
+//   - approved: bool (required) - Whether editor permissions are active
+//   - approvedAt: int (> 0) or timestamp (required) - Approval timestamp
+//   - approvedBy: string (required, 1..150 chars) - Approver identifier
+//   - role: string (optional, enum ['editor', 'section_leader']) - Editor tier
+//   - leaderSection: string (optional, enum ['', 'Chinese', 'English', 'Tamil']) - Managed section
+//
+// Collection: editRequests
+// Document ID: {uid} (Firebase Auth UID of the requester)
+// Contains PII (email, displayName, photoURL) — owner get/create/re-apply,
+// admin full access, and delegated section_leader list + section-scoped get/review.
+// Fields:
+//   - uid: string (required, immutable, == {uid}, 1..128 chars)
+//   - email: string (required, immutable, == auth.token.email on create, 3..254 chars)
+//   - displayName: string (required, 0..120 chars)
+//   - photoURL: string (required, 0..500 chars, empty or http(s) URL)
+//   - reason: string (required, 0..300 chars)
+//   - status: string (required, 'pending' on create; enum ['pending', 'approved', 'rejected'])
+//   - requestedAt: int (> 0) or timestamp (required) - Request/re-apply timestamp
+//   - reviewedAt: int (> 0) or timestamp (optional, reviewer-only on update)
+//   - reviewedBy: string (optional, 1..150 chars, reviewer-only on update)
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID — 1 unique document per account)
+// Contains PII (email, name, displayName, photoURL) — strictly admin list;
+// single-doc get allowed for admin, owner, or appointed section_leader (for
+// applicant section lookup); writes limited to owner self-profile or admin kick/restore.
+// Fields:
+//   - uid: string (required, immutable, == {uid} & auth.uid on create, 1..128 chars)
+//   - email: string (required, immutable, valid email, == auth.token.email on create, 3..254 chars)
+//   - name: string (required, 1..120 chars, non-blank)
+//   - displayName: string (required, 0..120 chars)
+//   - photoURL: string (required, 0..500 chars, empty or http(s) URL)
+//   - section: string (required, enum ['Chinese', 'English', 'Tamil', 'Others'])
+//   - otherSection: string (required, 0..120 chars; >= 1 non-blank char if section == 'Others')
+//   - profileCompleted: bool (required, immutable, == true)
+//   - visitCount: int (required, == 1 on create; owner update +0 or +1, <= 1000000)
+//   - firstLoginAt: int (> 0) or timestamp (required, immutable)
+//   - lastLoginAt: int (> 0) or timestamp (required)
+//   - kicked: bool (required, == false on create; admin-only mutable on update)
+//   - kickedAt: int (> 0) or timestamp (optional, admin-only on update)
+//   - kickedBy: string (optional, 1..150 chars, admin-only on update)
+//
+// Collection: pdfDownloads
+// Document ID: {logId} (string, 1..128 chars)
+// Immutable PDF download audit log; contains PII (email, userName, section).
+// Strictly admin read/delete, active-user create only, never updatable.
+// Fields:
+//   - uid: string (required, == auth.uid, 1..128 chars)
+//   - email: string (required, valid email, == auth.token.email, 3..254 chars)
+//   - userName: string (required, 1..120 chars)
+//   - section: string (required, 1..140 chars)
+//   - songId: string (required, 1..128 chars)
+//   - songTitle: string (required, 1..120 chars)
+//   - mode: string (required, enum ['with-key', 'lyrics-only'])
+//   - keyLabel: string (required, 1..60 chars)
+//   - downloadedAt: int (> 0) or timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions — Authentication & Authorization
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email == 'sohminruii@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function hasCompletedActiveProfile() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('profileCompleted', false) == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('kicked', false) != true;
+    }
+
+    function hasActiveAccess() {
+      return isAdmin() || hasCompletedActiveProfile();
+    }
+
+    function isApprovedEditor() {
+      return hasCompletedActiveProfile()
+        && exists(/databases/$(database)/documents/approvedEditors/$(request.auth.uid))
+        && get(/databases/$(database)/documents/approvedEditors/$(request.auth.uid)).data.get('approved', false) == true;
+    }
+
+    function isSectionLeader() {
+      return isApprovedEditor()
+        && get(/databases/$(database)/documents/approvedEditors/$(request.auth.uid)).data.get('role', 'editor') == 'section_leader';
+    }
+
+    function myLeaderSection() {
+      return get(/databases/$(database)/documents/approvedEditors/$(request.auth.uid)).data.get('leaderSection', '');
+    }
+
+    function isSectionLeaderForUser(targetUid) {
+      return isSectionLeader()
+        && myLeaderSection() in ['Chinese', 'English', 'Tamil']
+        && exists(/databases/$(database)/documents/users/$(targetUid))
+        && get(/databases/$(database)/documents/users/$(targetUid)).data.get('section', '') == myLeaderSection();
+    }
+
+    function canEdit() {
+      return isAdmin() || isApprovedEditor();
+    }
+
+    // ===============================================================
+    // Helper Functions — Field & Type Validation
+    // ===============================================================
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(value, minLen, maxLen) {
+      return value is string
+        && value.size() >= minLen
+        && value.size() <= maxLen;
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidSectionsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 10
+        && (listVal.size() < 1 || isValidString(listVal[0], 1, 40))
+        && (listVal.size() < 2 || isValidString(listVal[1], 1, 40))
+        && (listVal.size() < 3 || isValidString(listVal[2], 1, 40))
+        && (listVal.size() < 4 || isValidString(listVal[3], 1, 40))
+        && (listVal.size() < 5 || isValidString(listVal[4], 1, 40))
+        && (listVal.size() < 6 || isValidString(listVal[5], 1, 40))
+        && (listVal.size() < 7 || isValidString(listVal[6], 1, 40))
+        && (listVal.size() < 8 || isValidString(listVal[7], 1, 40))
+        && (listVal.size() < 9 || isValidString(listVal[8], 1, 40))
+        && (listVal.size() < 10 || isValidString(listVal[9], 1, 40));
+    }
+
+    function isValidBoundedStringMap(mapVal, maxSize, minValLen, maxValLen) {
+      return mapVal is map
+        && mapVal.size() <= maxSize
+        && (
+          mapVal.size() == 0
+          || (
+            isValidString(mapVal.keys()[0], 1, 128)
+            && isValidString(mapVal[mapVal.keys()[0]], minValLen, maxValLen)
+            && isValidString(mapVal.keys()[mapVal.size() - 1], 1, 128)
+            && isValidString(mapVal[mapVal.keys()[mapVal.size() - 1]], minValLen, maxValLen)
+          )
+        );
+    }
+
+    function isValidSetlistDocId(docId) {
+      return docId in ['setlist', 'setlist_Chinese', 'setlist_English', 'setlist_Tamil'];
+    }
+
+    function isValidTimestampOrInt(value) {
+      return value is timestamp
+        || (value is int && value > 0 && value <= 8640000000000000);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidSong(data, songId) {
+      let requiredFields = ['title', 'artist', 'originalKey', 'tempo', 'content', 'updatedAt', 'updatedBy'];
+      let allowedFields = [
+        'title', 'artist', 'originalKey', 'tempo', 'content', 'updatedAt', 'updatedBy',
+        'section', 'deleted', 'deletedAt', 'deletedBy'
+      ];
+      return songId.size() >= 1
+        && songId.size() <= 128
+        && hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.artist, 0, 120)
+        && isValidString(data.originalKey, 1, 12)
+        && isValidString(data.tempo, 0, 50)
+        && isValidString(data.content, 1, 30000)
+        && isValidTimestampOrInt(data.updatedAt)
+        && isValidString(data.updatedBy, 1, 150)
+        && (!('section' in data) || (data.section is string && data.section in ['Chinese', 'English', 'Tamil', 'Joint']))
+        && (!('deleted' in data) || data.deleted is bool)
+        && (!('deletedAt' in data) || isValidTimestampOrInt(data.deletedAt))
+        && (!('deletedBy' in data) || isValidString(data.deletedBy, 0, 150));
+    }
+
+    function isValidSetlistConfig(data) {
+      let requiredFields = ['songIds', 'updatedAt', 'updatedBy'];
+      let allowedFields = ['songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode'];
+      return hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && isValidList(data.songIds, 200)
+        && (
+          data.songIds.size() == 0
+          || (
+            isValidString(data.songIds[0], 1, 128)
+            && isValidString(data.songIds[data.songIds.size() - 1], 1, 128)
+          )
+        )
+        && isValidTimestampOrInt(data.updatedAt)
+        && isValidString(data.updatedBy, 1, 150)
+        && (!('setlistKeys' in data) || isValidBoundedStringMap(data.setlistKeys, 200, 1, 12))
+        && (
+          !('sortMode' in data)
+          || (data.sortMode is string && data.sortMode in ['custom', 'alpha'])
+        );
+    }
+
+    function isValidJointEvent(data, eventId) {
+      let requiredFields = ['title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy'];
+      let allowedFields = [
+        'title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy',
+        'eventKeys', 'cueNotes', 'roster', 'guestInviteEnabled', 'archived'
+      ];
+      return eventId.size() >= 1
+        && eventId.size() <= 128
+        && hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.date, 0, 40)
+        && isValidSectionsList(data.sections)
+        && isValidList(data.songIds, 100)
+        && (
+          data.songIds.size() == 0
+          || (
+            isValidString(data.songIds[0], 1, 128)
+            && isValidString(data.songIds[data.songIds.size() - 1], 1, 128)
+          )
+        )
+        && (!('eventKeys' in data) || isValidBoundedStringMap(data.eventKeys, 100, 1, 12))
+        && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 100, 0, 500))
+        && (!('roster' in data) || isValidString(data.roster, 0, 3000))
+        && (!('guestInviteEnabled' in data) || data.guestInviteEnabled is bool)
+        && (!('archived' in data) || data.archived is bool)
+        && isValidTimestampOrInt(data.updatedAt)
+        && isValidString(data.updatedBy, 1, 150);
+    }
+
+    function isValidApprovedEditor(data, uid) {
+      let requiredFields = ['uid', 'email', 'displayName', 'approved', 'approvedAt', 'approvedBy'];
+      let allowedFields = [
+        'uid', 'email', 'displayName', 'approved', 'approvedAt', 'approvedBy',
+        'role', 'leaderSection'
+      ];
+      return hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && isValidString(data.uid, 1, 128)
+        && data.uid == uid
+        && isValidEmail(data.email)
+        && isValidString(data.displayName, 0, 120)
+        && data.approved is bool
+        && isValidTimestampOrInt(data.approvedAt)
+        && isValidString(data.approvedBy, 1, 150)
+        && (!('role' in data) || (data.role is string && data.role in ['editor', 'section_leader']))
+        && (!('leaderSection' in data) || (data.leaderSection is string && data.leaderSection in ['', 'Chinese', 'English', 'Tamil']));
+    }
+
+    function isValidEditRequestCore(data, uid) {
+      return isValidString(data.uid, 1, 128)
+        && data.uid == uid
+        && isValidEmail(data.email)
+        && isValidString(data.displayName, 0, 120)
+        && isValidString(data.photoURL, 0, 500)
+        && (data.photoURL == '' || isValidUrl(data.photoURL))
+        && isValidString(data.reason, 0, 300)
+        && isValidTimestampOrInt(data.requestedAt);
+    }
+
+    function isValidEditRequestCreate(data, uid) {
+      let createFields = ['uid', 'email', 'displayName', 'photoURL', 'reason', 'status', 'requestedAt'];
+      return hasRequiredFields(createFields)
+        && hasOnlyAllowedFields(createFields)
+        && isValidEditRequestCore(data, uid)
+        && 'email' in request.auth.token
+        && data.email == request.auth.token.email
+        && data.status == 'pending';
+    }
+
+    function isValidEditRequestUpdate(data, uid) {
+      let requiredFields = ['uid', 'email', 'displayName', 'photoURL', 'reason', 'status', 'requestedAt'];
+      let allowedFields = ['uid', 'email', 'displayName', 'photoURL', 'reason', 'status', 'requestedAt', 'reviewedAt', 'reviewedBy'];
+      return hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && isValidEditRequestCore(data, uid)
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedAt' in data) || isValidTimestampOrInt(data.reviewedAt))
+        && (!('reviewedBy' in data) || isValidString(data.reviewedBy, 1, 150));
+    }
+
+    function isValidUserCore(data, uid) {
+      return isValidString(data.uid, 1, 128)
+        && data.uid == uid
+        && isValidEmail(data.email)
+        && isValidString(data.name, 1, 120)
+        && data.name.trim().size() >= 1
+        && isValidString(data.displayName, 0, 120)
+        && isValidString(data.photoURL, 0, 500)
+        && (data.photoURL == '' || isValidUrl(data.photoURL))
+        && data.section is string
+        && data.section in ['Chinese', 'English', 'Tamil', 'Others']
+        && isValidString(data.otherSection, 0, 120)
+        && (data.section != 'Others' || data.otherSection.trim().size() >= 1)
+        && data.profileCompleted is bool
+        && data.profileCompleted == true
+        && data.visitCount is int
+        && data.visitCount >= 1
+        && data.visitCount <= 1000000
+        && isValidTimestampOrInt(data.firstLoginAt)
+        && isValidTimestampOrInt(data.lastLoginAt)
+        && data.kicked is bool;
+    }
+
+    function isValidUserCreate(data, uid) {
+      let createFields = [
+        'uid', 'email', 'name', 'displayName', 'photoURL',
+        'section', 'otherSection', 'profileCompleted',
+        'visitCount', 'firstLoginAt', 'lastLoginAt', 'kicked'
+      ];
+      return hasRequiredFields(createFields)
+        && hasOnlyAllowedFields(createFields)
+        && isValidUserCore(data, uid)
+        && data.uid == request.auth.uid
+        && 'email' in request.auth.token
+        && data.email == request.auth.token.email
+        && data.visitCount == 1
+        && data.kicked == false;
+    }
+
+    function isValidUserUpdate(data, uid) {
+      let requiredFields = [
+        'uid', 'email', 'name', 'displayName', 'photoURL',
+        'section', 'otherSection', 'profileCompleted',
+        'visitCount', 'firstLoginAt', 'lastLoginAt', 'kicked'
+      ];
+      let allowedFields = [
+        'uid', 'email', 'name', 'displayName', 'photoURL',
+        'section', 'otherSection', 'profileCompleted',
+        'visitCount', 'firstLoginAt', 'lastLoginAt', 'kicked',
+        'kickedAt', 'kickedBy'
+      ];
+      return hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && isValidUserCore(data, uid)
+        && (!('kickedAt' in data) || isValidTimestampOrInt(data.kickedAt))
+        && (!('kickedBy' in data) || isValidString(data.kickedBy, 1, 150));
+    }
+
+    function isValidPdfDownload(data, logId) {
+      let fields = [
+        'uid', 'email', 'userName', 'section',
+        'songId', 'songTitle', 'mode', 'keyLabel', 'downloadedAt'
+      ];
+      return logId.size() >= 1
+        && logId.size() <= 128
+        && hasRequiredFields(fields)
+        && hasOnlyAllowedFields(fields)
+        && isValidString(data.uid, 1, 128)
+        && data.uid == request.auth.uid
+        && isValidEmail(data.email)
+        && 'email' in request.auth.token
+        && data.email == request.auth.token.email
+        && isValidString(data.userName, 1, 120)
+        && isValidString(data.section, 1, 140)
+        && isValidString(data.songId, 1, 128)
+        && isValidString(data.songTitle, 1, 120)
+        && data.mode is string
+        && data.mode in ['with-key', 'lyrics-only']
+        && isValidString(data.keyLabel, 1, 60)
+        && isValidTimestampOrInt(data.downloadedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Worship Song Library (with Department tag & Soft-Delete / Trash protection)
+    match /songs/{songId} {
+      allow read: if hasActiveAccess();
+      allow create: if canEdit()
+        && isValidSong(request.resource.data, songId)
+        && request.resource.data.get('deleted', false) == false;
+      allow update: if canEdit()
+        && isValidSong(request.resource.data, songId)
+        && (
+          isAdmin()
+          || resource.data.get('deleted', false) != true
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 2. App Configuration (default & per-department weekly setlists)
+    match /config/{docId} {
+      allow read: if hasActiveAccess();
+      allow create: if isValidSetlistDocId(docId)
+        && canEdit()
+        && isValidSetlistConfig(request.resource.data);
+      allow update: if isValidSetlistDocId(docId)
+        && canEdit()
+        && isValidSetlistConfig(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 3. Joint Worship Events (Multi-department combined services)
+    match /jointEvents/{eventId} {
+      allow read: if hasActiveAccess();
+      allow create: if canEdit()
+        && isValidJointEvent(request.resource.data, eventId);
+      allow update: if canEdit()
+        && isValidJointEvent(request.resource.data, eventId);
+      allow delete: if isAdmin() || isSectionLeader();
+    }
+
+    // 4. Approved Editors Registry (Admin + Section-Leader delegated RBAC; contains PII)
+    match /approvedEditors/{uid} {
+      allow get: if isAdmin() || isOwner(uid) || isSectionLeaderForUser(uid);
+      allow list: if isAdmin() || isSectionLeader();
+
+      allow create: if (
+          isAdmin()
+          || (
+            isSectionLeaderForUser(uid)
+            && request.resource.data.get('role', 'editor') == 'editor'
+            && request.resource.data.get('leaderSection', '') == ''
+          )
+        )
+        && isValidApprovedEditor(request.resource.data, uid);
+
+      allow update: if (
+          isAdmin()
+          || (
+            isSectionLeaderForUser(uid)
+            && resource.data.get('role', 'editor') != 'section_leader'
+            && request.resource.data.get('role', 'editor') == 'editor'
+            && request.resource.data.get('leaderSection', '') == ''
+          )
+        )
+        && uidNotModified()
+        && isValidApprovedEditor(request.resource.data, uid);
+
+      allow delete: if isAdmin()
+        || (
+          isSectionLeaderForUser(uid)
+          && resource.data.get('role', 'editor') != 'section_leader'
+        );
+    }
+
+    // 5. Edit Permission Requests (Owner submit/re-apply, Admin/Section Leader review; contains PII)
+    match /editRequests/{uid} {
+      allow get: if isAdmin() || isOwner(uid) || isSectionLeaderForUser(uid);
+      allow list: if isAdmin() || isSectionLeader();
+
+      allow create: if isOwner(uid)
+        && hasCompletedActiveProfile()
+        && uidUnchanged()
+        && isValidEditRequestCreate(request.resource.data, uid);
+
+      allow update: if (
+          (isAdmin() || isSectionLeaderForUser(uid))
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['uid', 'email'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedBy'])
+          && isValidEditRequestUpdate(request.resource.data, uid)
+        ) || (
+          isOwner(uid)
+          && hasCompletedActiveProfile()
+          && uidNotModified()
+          && resource.data.status == 'rejected'
+          && request.resource.data.status == 'pending'
+          && areImmutableFieldsUnchanged(['uid', 'email', 'reviewedAt', 'reviewedBy'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'reason', 'status', 'requestedAt'])
+          && isValidEditRequestUpdate(request.resource.data, uid)
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 6. Unique Member Directory (1 doc per account, contains PII)
+    match /users/{uid} {
+      allow get: if isAdmin() || isOwner(uid) || isSectionLeader();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(uid)
+        && uidUnchanged()
+        && isValidUserCreate(request.resource.data, uid);
+
+      allow update: if (
+          isAdmin()
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['uid', 'email', 'firstLoginAt', 'profileCompleted'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kicked', 'kickedAt', 'kickedBy'])
+          && isValidUserUpdate(request.resource.data, uid)
+        ) || (
+          isOwner(uid)
+          && resource.data.get('kicked', false) != true
+          && uidNotModified()
+          && areImmutableFieldsUnchanged(['uid', 'email', 'firstLoginAt', 'profileCompleted', 'kicked', 'kickedAt', 'kickedBy'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'displayName', 'photoURL', 'section', 'otherSection', 'visitCount', 'lastLoginAt'])
+          && request.resource.data.visitCount is int
+          && (
+            request.resource.data.visitCount == resource.data.visitCount
+            || request.resource.data.visitCount == resource.data.visitCount + 1
+          )
+          && request.resource.data.visitCount <= 1000000
+          && isValidUserUpdate(request.resource.data, uid)
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 7. Immutable PDF Download Audit Log (contains PII)
+    match /pdfDownloads/{logId} {
+      allow read: if isAdmin();
+      allow create: if hasActiveAccess()
+        && uidUnchanged()
+        && isValidPdfDownload(request.resource.data, logId);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all unmatched paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
