@@ -2372,221 +2372,469 @@ body.stage-focus .joint-mode-banner {
    Lyrics-Only Mode, Visual BPM Metronome, Chord Diagrams & Offline Badge
    ========================================================================= */
 
-/* --- 1. Luxury Monochrome 3D Zoom-Through Login Welcome Animation --- */
-.login-welcome-overlay {
+/* --- 1. Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + 3D Zoom-Through Portal --- */
+.realevate-intro {
   position: fixed;
   inset: 0;
   z-index: 600;
-  background: radial-gradient(circle at 50% 44%, #11151e 0%, #05070b 55%, #000000 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 1150px;
-  perspective-origin: 50% 45%;
+  background: #132257;
+  color: #132257;
   overflow: hidden;
-  cursor: pointer;
+  perspective: 1200px;
+  perspective-origin: 50% 47%;
   user-select: none;
-  opacity: 1;
-  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-font-smoothing: antialiased;
 }
 
-.login-welcome-overlay[hidden] {
+.realevate-intro[hidden] {
   display: none !important;
 }
 
-.login-welcome-ambient {
+/* Phase 2: Crisp Alabaster-White Curtain Wiping Upward from Bottom */
+.ri-curtain {
   position: absolute;
-  width: min(560px, 110vw);
-  height: min(560px, 110vw);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.09) 0%, rgba(249, 115, 22, 0.08) 32%, transparent 68%);
-  filter: blur(22px);
-  opacity: 0;
-  transform: scale(0.72);
-  animation: lwAmbientPulse 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  pointer-events: none;
+  inset: 0;
+  z-index: 2;
+  background: #f8f9fc;
+  transform: translateY(100%);
+  will-change: transform;
+  transition: transform 1.15s cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-.login-welcome-scene {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  transform-style: preserve-3d;
-  will-change: transform, opacity;
-  padding: 24px;
-  text-align: center;
+.realevate-intro.revealed .ri-curtain {
+  transform: translateY(0%);
 }
 
-.welcome-3d-emblem {
-  position: relative;
-  width: min(210px, 50vw);
-  height: min(210px, 50vw);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform-style: preserve-3d;
-  will-change: transform, opacity;
-  animation: lwEmblemEntrance 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.emblem-ring {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-  will-change: transform, opacity;
-}
-
-.emblem-ring-back {
-  width: 118%;
-  height: 118%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 0 42px rgba(255, 255, 255, 0.07);
-  transform: translateZ(-70px);
-}
-
-.emblem-plate-mid {
-  position: absolute;
-  width: 102%;
-  height: 102%;
-  border-radius: 34px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(15, 20, 30, 0.85) 48%, rgba(255, 255, 255, 0.04));
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.85),
-    inset 0 1px 1px rgba(255, 255, 255, 0.22);
-  transform: translateZ(-26px);
-}
-
-.emblem-logo-frame {
-  position: relative;
-  width: 86%;
-  height: 86%;
-  border-radius: 26px;
+/* Masked Slide-Up Reveal Containers */
+.ri-mask {
   overflow: hidden;
-  transform: translateZ(20px);
-  box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(255, 255, 255, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ri-mask > * {
+  transform: translateY(120%);
+  opacity: 0;
+  will-change: transform, opacity;
+  transition:
+    transform 0.92s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.65s ease-out;
+}
+
+.realevate-intro.revealed .ri-mask > * {
+  transform: translateY(0%);
+  opacity: 1;
+}
+
+/* Editorial Top Navigation Bar */
+.ri-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: max(22px, env(safe-area-inset-top)) clamp(20px, 4vw, 48px) 12px;
+  gap: 12px;
+  transition: opacity 0.28s ease-out;
+}
+
+.ri-topbar .ri-mask:first-child {
+  justify-content: flex-start;
+}
+
+.ri-topbar .ri-mask:last-child {
+  justify-content: flex-end;
+}
+
+.ri-top-side {
+  font-size: clamp(12px, 1.3vw, 14px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #132257;
+  transition-delay: 0.45s;
+}
+
+.ri-top-brand {
+  font-size: clamp(15px, 2vw, 20px);
+  font-weight: 900;
+  letter-spacing: 0.26em;
+  color: #132257;
+  text-transform: uppercase;
+  transition-delay: 0.38s;
+}
+
+/* Giant Continuous Horizontal Marquee Behind the Center Square KAOG Logo */
+.ri-marquee-stage {
+  position: absolute;
+  top: 47%;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: opacity 0.28s ease-out;
+}
+
+.ri-marquee-mask {
+  overflow: hidden;
+  width: 100%;
+  padding: 12px 0;
+}
+
+.ri-marquee-track {
+  display: flex;
+  width: max-content;
+  transform: translateY(115%);
+  opacity: 0;
+  will-change: transform, opacity;
+  transition:
+    transform 1.05s 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.6s 0.32s ease-out;
+}
+
+.realevate-intro.revealed .ri-marquee-track {
+  transform: translateY(0%);
+  opacity: 1;
+  animation: riMarqueeScroll 26s 0.9s linear infinite;
+}
+
+.ri-marquee-chunk {
+  font-size: clamp(64px, 12.8vw, 168px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #132257;
+  white-space: nowrap;
+  padding-right: 0.32em;
+}
+
+@keyframes riMarqueeScroll {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+/* Dead-Center Pinned Square (1:1): 4 Random Worship Covers -> 5th Final KAOG Logo */
+.ri-center-anchor {
+  position: absolute;
+  top: 47%;
+  left: 50%;
+  z-index: 5;
+  transform: translate(-50%, -50%);
+  transform-style: preserve-3d;
+}
+
+.ri-stack-box {
+  position: relative;
+  width: clamp(190px, 24vw, 276px);
+  height: clamp(190px, 24vw, 276px);
+  transform-style: preserve-3d;
+  will-change: transform, opacity, filter;
+  box-shadow: 0 24px 64px rgba(10, 18, 46, 0.34);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.45s ease;
+}
+
+.realevate-intro.revealed .ri-stack-box:hover {
+  transform: scale(1.035) rotateX(4deg) rotateY(-4deg);
+  box-shadow: 0 32px 76px rgba(19, 34, 87, 0.38);
+}
+
+.ri-covers-layer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #05070c;
+  transform: translateZ(16px);
+}
+
+.ri-cover-slide {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(50% 50% 50% 50%);
+  will-change: clip-path;
+  transition: clip-path 0.82s cubic-bezier(0.77, 0, 0.175, 1);
+  overflow: hidden;
+  background: #05070c;
+}
+
+.ri-cover-slide.reveal {
+  clip-path: inset(0% 0% 0% 0%);
+}
+
+.ri-cover-slide img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.18);
+  will-change: transform;
+  transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ri-cover-slide.reveal img {
+  transform: scale(1);
+}
+
+.ri-cover-slide.is-logo {
   background: #000000;
 }
 
-.welcome-3d-logo {
-  width: 100%;
-  height: 100%;
+.ri-cover-slide.is-logo img {
   object-fit: contain;
-  display: block;
-  filter: contrast(1.06) brightness(1.03);
+  padding: 5%;
+  transform: scale(1.14);
 }
 
-.emblem-sheen {
+.ri-cover-slide.is-logo.reveal img {
+  transform: scale(1);
+}
+
+.ri-cover-slide.is-logo::after {
+  content: '';
   position: absolute;
-  inset: -40%;
-  background: linear-gradient(
-    115deg,
-    transparent 35%,
-    rgba(255, 255, 255, 0.28) 48%,
-    rgba(255, 255, 255, 0.06) 54%,
-    transparent 65%
-  );
-  transform: translateX(-110%);
-  animation: lwSheenSweep 1.15s 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  inset: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
   pointer-events: none;
 }
 
-.emblem-ring-front {
-  width: 132%;
-  height: 132%;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 0 24px rgba(255, 255, 255, 0.05);
-  transform: translateZ(62px);
+/* Subtle 3D Perspective Depth Rings (Activated during Enter Zoom-Through!) */
+.ri-3d-ring {
+  position: absolute;
+  inset: -16%;
+  border-radius: 18px;
+  border: 1px solid rgba(19, 34, 87, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
 }
 
-.welcome-text-block {
-  margin-top: 30px;
+.ri-3d-ring-back {
+  transform: translateZ(-70px);
+}
+
+.ri-3d-ring-front {
+  inset: -24%;
+  border-color: rgba(255, 255, 255, 0.38);
+  transform: translateZ(65px);
+}
+
+/* Subtitle + Explicit "Enter" Button Centered Below the KAOG Logo */
+.ri-lower-content {
+  position: absolute;
+  top: calc(47% + clamp(114px, 14vw, 162px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(92vw, 580px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform: translateZ(10px);
-  will-change: transform, opacity;
-  transition: opacity 0.38s ease-out, transform 0.42s ease-out;
+  gap: 18px;
+  text-align: center;
+  transition: opacity 0.28s ease-out, transform 0.32s ease-out;
 }
 
-.welcome-eyebrow {
-  font-size: 12px;
+.ri-subtitle {
+  margin: 0;
+  font-size: clamp(14px, 1.8vw, 17px);
   font-weight: 600;
-  letter-spacing: 0.34em;
-  text-transform: uppercase;
-  color: rgba(226, 232, 240, 0.65);
-  opacity: 0;
-  transform: translateY(10px);
-  animation: lwTextRise 0.72s 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  line-height: 1.55;
+  letter-spacing: 0.04em;
+  color: #1e326e;
+  transition-delay: 0.52s;
 }
 
-.welcome-title {
-  margin-top: 8px;
-  font-size: clamp(22px, 5.2vw, 32px);
-  font-weight: 800;
+.ri-cta-wrap {
+  padding: 4px;
+}
+
+.ri-enter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 34px;
+  border-radius: 4px;
+  background: #132257;
+  border: 1.5px solid #132257;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
   letter-spacing: 0.14em;
-  background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 12px 30px rgba(19, 34, 87, 0.26);
+  transition-delay: 0.64s;
+}
+
+.realevate-intro.ri-ready .ri-enter-btn {
+  transition-delay: 0s;
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    background 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+
+.realevate-intro.ri-ready .ri-enter-btn:hover {
+  background: #0b163d;
+  transform: translateY(-2px);
+  box-shadow: 0 18px 38px rgba(19, 34, 87, 0.34);
+}
+
+.realevate-intro.ri-ready .ri-enter-btn:active {
+  transform: scale(0.97);
+}
+
+.ri-enter-arrow {
+  display: inline-block;
+  transition: transform 0.22s ease;
+}
+
+.realevate-intro.ri-ready .ri-enter-btn:hover .ri-enter-arrow {
+  transform: translateX(4px);
+}
+
+/* Preloader Rolling Counter (00 -> 100 at bottom center, slides out on reveal) */
+.ri-counter-wrap {
+  position: absolute;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  overflow: hidden;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ri-counter-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+  color: rgba(248, 250, 252, 0.94);
+  transform: translateY(0%);
+  transition: transform 0.55s cubic-bezier(0.77, 0, 0.175, 1), opacity 0.45s ease;
+}
+
+.realevate-intro.revealed .ri-counter-num {
+  transform: translateY(-130%);
   opacity: 0;
-  transform: translateY(12px);
-  animation: lwTextRise 0.8s 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.welcome-hairline {
-  width: 0;
-  height: 1px;
-  margin: 14px 0 12px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-  animation: lwHairline 0.75s 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+/* Editorial Bottom Footer Bar */
+.ri-footer {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px clamp(20px, 4vw, 48px) max(20px, env(safe-area-inset-bottom));
+  transition: opacity 0.25s ease-out;
 }
 
-.welcome-member {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: rgba(248, 250, 252, 0.9);
-  opacity: 0;
-  transform: translateY(8px);
-  animation: lwTextRise 0.7s 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.welcome-sub {
-  margin-top: 5px;
+.ri-footer-copy {
   font-size: 12px;
-  letter-spacing: 0.22em;
-  color: rgba(148, 163, 184, 0.78);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: rgba(19, 34, 87, 0.72);
+  transition-delay: 0.68s;
+}
+
+.ri-replay-btn {
+  background: transparent;
+  border: 1px solid rgba(19, 34, 87, 0.35);
+  color: #132257;
+  border-radius: 4px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition-delay: 0.72s;
+}
+
+.realevate-intro.revealed .ri-replay-btn:hover {
+  background: rgba(19, 34, 87, 0.08);
+}
+
+/* Stage 4: Clicking "进入" Zooms Straight IN & THROUGH the 3D KAOG Logo Into the Dark Stage App! */
+.realevate-intro.zoom-through .ri-topbar,
+.realevate-intro.zoom-through .ri-marquee-stage,
+.realevate-intro.zoom-through .ri-lower-content,
+.realevate-intro.zoom-through .ri-footer {
   opacity: 0;
-  transform: translateY(8px);
-  animation: lwTextRise 0.7s 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-/* Phase 2: Camera zooms straight THROUGH the 3D logo into the live website! */
-.login-welcome-overlay.zoom-through .welcome-text-block {
-  opacity: 0;
-  transform: translateY(14px) translateZ(-40px);
-}
-
-.login-welcome-overlay.zoom-through .welcome-3d-emblem {
-  animation: lwZoomThrough 0.92s cubic-bezier(0.6, 0.02, 0.22, 1) forwards;
-}
-
-.login-welcome-overlay.zoom-through .emblem-ring-front {
-  animation: lwRingFlyPast 0.78s cubic-bezier(0.55, 0.04, 0.2, 1) forwards;
-}
-
-.login-welcome-overlay.zoom-through .emblem-ring-back {
-  animation: lwBackRingZoom 0.92s cubic-bezier(0.6, 0.02, 0.22, 1) forwards;
-}
-
-.login-welcome-overlay.zoom-through {
-  animation: lwOverlayDissolve 0.92s cubic-bezier(0.5, 0.05, 0.25, 1) forwards;
   pointer-events: none;
+}
+
+.realevate-intro.zoom-through .ri-curtain {
+  transition: opacity 0.55s ease-out;
+  opacity: 0;
+}
+
+.realevate-intro.zoom-through {
+  animation: riOverlayFadeOut 0.92s cubic-bezier(0.55, 0.04, 0.22, 1) forwards;
+  pointer-events: none;
+}
+
+.realevate-intro.zoom-through .ri-stack-box {
+  animation: riLogoZoomThrough 0.92s cubic-bezier(0.6, 0.02, 0.22, 1) forwards;
+}
+
+.realevate-intro.zoom-through .ri-3d-ring-front {
+  animation: riFrontRingFly 0.78s cubic-bezier(0.55, 0.04, 0.2, 1) forwards;
+}
+
+.realevate-intro.zoom-through .ri-3d-ring-back {
+  animation: riBackRingFly 0.92s cubic-bezier(0.6, 0.02, 0.22, 1) forwards;
+}
+
+@keyframes riLogoZoomThrough {
+  0% {
+    opacity: 1;
+    transform: translateZ(0) scale(1) rotateX(0deg) rotateY(0deg);
+    filter: blur(0px) brightness(1);
+  }
+  42% {
+    opacity: 0.96;
+    transform: translateZ(340px) scale(2.1) rotateX(3deg) rotateY(0deg);
+    filter: blur(0.4px) brightness(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translateZ(980px) scale(7.4);
+    filter: blur(9px) brightness(1.35);
+  }
+}
+
+@keyframes riFrontRingFly {
+  0% { opacity: 0.85; transform: translateZ(65px) scale(1); }
+  100% { opacity: 0; transform: translateZ(720px) scale(4.8); }
+}
+
+@keyframes riBackRingFly {
+  0% { opacity: 0.6; transform: translateZ(-70px) scale(1); }
+  100% { opacity: 0; transform: translateZ(420px) scale(3.5); }
+}
+
+@keyframes riOverlayFadeOut {
+  0% { opacity: 1; }
+  48% { opacity: 0.92; }
+  100% { opacity: 0; }
 }
 
 /* App Shell subtle emergence right as camera penetrates the logo */
@@ -2604,81 +2852,29 @@ body.stage-focus .joint-mode-banner {
   transition: transform 0.72s cubic-bezier(0.16, 1, 0.3, 1), filter 0.72s ease-out, opacity 0.65s ease-out;
 }
 
-@keyframes lwAmbientPulse {
-  0% { opacity: 0; transform: scale(0.68); }
-  100% { opacity: 1; transform: scale(1); }
-}
-
-@keyframes lwEmblemEntrance {
-  0% {
-    opacity: 0;
-    transform: translateZ(-260px) scale(0.74) rotateX(18deg) rotateY(-18deg);
+@media (max-width: 600px) {
+  .ri-topbar {
+    grid-template-columns: 1fr auto;
   }
-  55% {
-    opacity: 1;
-    transform: translateZ(12px) scale(1.02) rotateX(-3deg) rotateY(4deg);
+  .ri-topbar .ri-mask:first-child {
+    display: none;
   }
-  100% {
-    opacity: 1;
-    transform: translateZ(0) scale(1) rotateX(0deg) rotateY(0deg);
+  .ri-stack-box {
+    width: min(210px, 56vw);
+    height: min(210px, 56vw);
   }
-}
-
-@keyframes lwSheenSweep {
-  0% { transform: translateX(-120%); }
-  100% { transform: translateX(130%); }
-}
-
-@keyframes lwTextRise {
-  0% { opacity: 0; transform: translateY(12px); }
-  100% { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes lwHairline {
-  0% { width: 0; opacity: 0; }
-  100% { width: 150px; opacity: 1; }
-}
-
-@keyframes lwZoomThrough {
-  0% {
-    opacity: 1;
-    transform: translateZ(0) scale(1) rotateX(0deg) rotateY(0deg);
-    filter: blur(0px) brightness(1);
+  .ri-lower-content {
+    top: calc(47% + min(124px, 32vw));
+    gap: 14px;
   }
-  42% {
-    opacity: 0.96;
-    transform: translateZ(340px) scale(1.9) rotateX(2deg) rotateY(0deg);
-    filter: blur(0.5px) brightness(1.22);
-  }
-  100% {
-    opacity: 0;
-    transform: translateZ(980px) scale(6.8);
-    filter: blur(10px) brightness(1.45);
-  }
-}
-
-@keyframes lwRingFlyPast {
-  0% { transform: translateZ(62px) scale(1); opacity: 0.95; }
-  100% { transform: translateZ(720px) scale(4.8); opacity: 0; }
-}
-
-@keyframes lwBackRingZoom {
-  0% { transform: translateZ(-70px) scale(1); opacity: 0.7; }
-  100% { transform: translateZ(420px) scale(3.4); opacity: 0; }
-}
-
-@keyframes lwOverlayDissolve {
-  0% { opacity: 1; }
-  45% { opacity: 0.92; }
-  100% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-welcome-overlay.zoom-through .welcome-3d-emblem {
+  .realevate-intro.revealed .ri-marquee-track {
     animation: none;
   }
-  .login-welcome-overlay.zoom-through {
-    opacity: 0;
+  .realevate-intro.zoom-through .ri-stack-box {
+    animation: none;
   }
   .app-shell.app-entering {
     transform: none;
