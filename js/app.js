@@ -9,6 +9,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf } from './pdf.js';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
+import { recognizeAndImportFromYouTube } from './youtube.js';
 import {
   ADMIN_EMAIL,
   isAdminUser,
@@ -31,7 +32,17 @@ import {
   adminApproveEditor,
   adminRejectRequest,
   adminRevokeEditor,
-  buildApprovalUrls
+  buildApprovalUrls,
+  formatSectionLabel,
+  fetchMyUserProfile,
+  subscribeMyUserProfile,
+  createUserProfile,
+  recordReturningVisit,
+  logPdfDownloadToCloud,
+  subscribeAllUsers,
+  subscribeAllPdfDownloads,
+  adminKickUser,
+  adminRestoreUser
 } from './firebase.js';
 
 const STORAGE_KEYS = {
@@ -42,12 +53,19 @@ const STORAGE_KEYS = {
 // State
 const state = {
   user: null,
+  myProfile: null,
   isAdmin: false,
   isApprovedEditor: false,
   myEditRequest: null,
   allEditRequests: [],
   allApprovedEditors: [],
-  pendingReviewTarget: null, // from Gmail ?review=approve&uid=... link
+  allUsers: [],
+  allPdfDownloads: [],
+  pendingReviewTarget: null,
+
+  adminActiveTab: 'approvals', // 'approvals' | 'users' | 'pdfs'
+  adminUserSearch: '',
+  adminPdfSearch: '',
 
   songs: [],
   setlist: [],
@@ -64,6 +82,7 @@ const state = {
 };
 
 let unsubscribers = [];
+let sessionActive = false;
 
 function canEditSongs() {
   return Boolean(state.isAdmin || state.isApprovedEditor);
@@ -75,6 +94,19 @@ const el = {
   authGate: document.getElementById('auth-gate'),
   btnGoogleLogin: document.getElementById('btn-google-login'),
   authError: document.getElementById('auth-error'),
+
+  profileGate: document.getElementById('profile-gate'),
+  profileForm: document.getElementById('profile-form'),
+  inputProfileName: document.getElementById('input-profile-name'),
+  otherSectionWrap: document.getElementById('other-section-wrap'),
+  inputOtherSection: document.getElementById('input-other-section'),
+  profileError: document.getElementById('profile-error'),
+  btnSaveProfile: document.getElementById('btn-save-profile'),
+  btnProfileLogout: document.getElementById('btn-profile-logout'),
+
+  kickedGate: document.getElementById('kicked-gate'),
+  btnKickedLogout: document.getElementById('btn-kicked-logout'),
+
   appShell: document.getElementById('app'),
 
   sidebar: document.getElementById('sidebar'),
@@ -132,6 +164,9 @@ const el = {
   btnCancelModal: document.getElementById('btn-cancel-modal'),
   songForm: document.getElementById('song-form'),
   editSongId: document.getElementById('edit-song-id'),
+  inputYoutubeUrl: document.getElementById('input-youtube-url'),
+  btnYoutubeImport: document.getElementById('btn-youtube-import'),
+  youtubeImportStatus: document.getElementById('youtube-import-status'),
   inputTitle: document.getElementById('input-title'),
   inputArtist: document.getElementById('input-artist'),
   inputKey: document.getElementById('input-key'),
@@ -161,8 +196,23 @@ const el = {
 
   adminModal: document.getElementById('admin-modal'),
   btnCloseAdminModal: document.getElementById('btn-close-admin-modal'),
+  adminTabApprovals: document.getElementById('admin-tab-approvals'),
+  adminTabUsers: document.getElementById('admin-tab-users'),
+  adminTabPdfs: document.getElementById('admin-tab-pdfs'),
+  adminTabPendingCount: document.getElementById('admin-tab-pending-count'),
+  adminTabUsersCount: document.getElementById('admin-tab-users-count'),
+  adminTabPdfsCount: document.getElementById('admin-tab-pdfs-count'),
+  adminPanelApprovals: document.getElementById('admin-panel-approvals'),
+  adminPanelUsers: document.getElementById('admin-panel-users'),
+  adminPanelPdfs: document.getElementById('admin-panel-pdfs'),
   adminPendingList: document.getElementById('admin-pending-list'),
   adminEditorsList: document.getElementById('admin-editors-list'),
+  adminUserSearch: document.getElementById('admin-user-search'),
+  adminUsersSummary: document.getElementById('admin-users-summary'),
+  adminUsersList: document.getElementById('admin-users-list'),
+  adminPdfSearch: document.getElementById('admin-pdf-search'),
+  adminPdfsSummary: document.getElementById('admin-pdfs-summary'),
+  adminPdfsList: document.getElementById('admin-pdfs-list'),
 
   gmailReviewModal: document.getElementById('gmail-review-modal'),
   btnCloseGmailReview: document.getElementById('btn-close-gmail-review'),
@@ -174,7 +224,7 @@ const el = {
   toast: document.getElementById('toast')
 };
 
-// Safari-compatible deep clone & safe localStorage wrappers
+// Safari-compatible helpers
 function cloneData(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
@@ -183,8 +233,16 @@ function safeSetStorage(key, value) {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // Ignore storage quota or Safari Private Browsing restrictions
+    // Ignore Safari Private Mode restrictions
   }
+}
+
+function formatDateTime(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function loadPersonalPrefs() {
@@ -202,9 +260,7 @@ function loadPersonalPrefs() {
       state.ui.activeTab = savedUi.activeTab === 'library' ? 'library' : 'setlist';
       state.ui.currentSongId = savedUi.currentSongId || null;
     }
-  } catch {
-    // Fallback to clean defaults
-  }
+  } catch {}
 }
 
 function saveSongPrefs() {
@@ -226,7 +282,7 @@ function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2800);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), 3000);
 }
 
 function getCurrentSong() {
@@ -255,7 +311,6 @@ function getSortedSetlistSongs() {
     .sort(compareWorshipSongs);
 }
 
-// Sidebar open/close for mobile & tablet
 function openSidebar() {
   el.sidebar.classList.add('open');
   el.sidebarBackdrop.classList.add('open');
@@ -266,31 +321,80 @@ function closeSidebar() {
   el.sidebarBackdrop.classList.remove('open');
 }
 
-// Cleanup Firestore listeners on logout
 function clearCloudSubscriptions() {
   for (const unsub of unsubscribers) {
     try { unsub(); } catch {}
   }
   unsubscribers = [];
+  sessionActive = false;
 }
 
-// Initialize authenticated cloud session
-async function startAuthenticatedSession(user) {
-  clearCloudSubscriptions();
+// --- Screen Gate Helpers ---
+function showOnlyGate(gateName) {
+  el.authLoading.hidden = gateName !== 'loading';
+  el.authGate.hidden = gateName !== 'auth';
+  el.profileGate.hidden = gateName !== 'profile';
+  el.kickedGate.hidden = gateName !== 'kicked';
+  el.appShell.hidden = gateName !== 'app';
+}
 
+function openProfileOnboardingGate(user) {
+  showOnlyGate('profile');
+  el.profileError.hidden = true;
+  el.inputProfileName.value = user.displayName || '';
+  el.inputOtherSection.value = '';
+  el.otherSectionWrap.hidden = true;
+  el.inputOtherSection.required = false;
+  document.querySelectorAll('input[name="profileSection"]').forEach((r) => {
+    r.checked = false;
+  });
+  el.inputProfileName.focus();
+}
+
+// Step after Google Login: check Kicked status -> check Profile Completion -> Enter App!
+async function handleSignedInUser(user) {
+  clearCloudSubscriptions();
   state.user = user;
   state.isAdmin = isAdminUser(user);
+  state.myProfile = null;
   state.isApprovedEditor = false;
   state.myEditRequest = null;
-  state.allEditRequests = [];
-  state.allApprovedEditors = [];
 
-  // Show App, hide Auth Gate
-  el.authLoading.hidden = true;
-  el.authGate.hidden = true;
-  el.appShell.hidden = false;
+  showOnlyGate('loading');
 
-  // Fallback display before first snapshot arrives
+  try {
+    const profile = await fetchMyUserProfile(user.uid);
+    if (profile && profile.kicked === true && !state.isAdmin) {
+      state.myProfile = profile;
+      showOnlyGate('kicked');
+      return;
+    }
+
+    if (!profile || !profile.profileCompleted || !profile.name || !profile.section) {
+      openProfileOnboardingGate(user);
+      return;
+    }
+
+    state.myProfile = profile;
+    // Update existing member's visitCount + lastLoginAt (one unique record per user)
+    try {
+      await recordReturningVisit(user, profile);
+    } catch (err) {
+      console.warn('Visit counter update skipped:', err);
+    }
+
+    await startAuthenticatedAppSession(user);
+  } catch (err) {
+    console.error('Profile check error:', err);
+    openProfileOnboardingGate(user);
+  }
+}
+
+async function startAuthenticatedAppSession(user) {
+  if (sessionActive) return;
+  sessionActive = true;
+  showOnlyGate('app');
+
   if (state.songs.length === 0) {
     state.songs = cloneData(DEFAULT_SONGS);
     state.setlist = [...DEFAULT_SETLIST_IDS];
@@ -299,7 +403,22 @@ async function startAuthenticatedSession(user) {
 
   renderAll();
 
-  // If Admin signs in for the first time and cloud song library is empty, auto-seed built-in songs
+  // Live watch own profile so if Admin kicks a spam account, they are locked out immediately!
+  unsubscribers.push(
+    subscribeMyUserProfile(user.uid, (prof) => {
+      if (prof) {
+        state.myProfile = prof;
+        if (prof.kicked === true && !state.isAdmin) {
+          clearCloudSubscriptions();
+          showOnlyGate('kicked');
+          return;
+        }
+        renderUserRoleUi();
+      }
+    })
+  );
+
+  // If Admin signs in and cloud song library is empty, auto-seed built-in songs
   if (state.isAdmin) {
     try {
       const seeded = await seedCloudSongsIfEmpty(DEFAULT_SONGS, DEFAULT_SETLIST_IDS, user.email);
@@ -313,12 +432,7 @@ async function startAuthenticatedSession(user) {
   unsubscribers.push(
     subscribeSongs(
       (cloudSongs) => {
-        if (cloudSongs.length > 0) {
-          state.songs = cloudSongs;
-        } else {
-          // If admin hasn't opened yet to seed cloud, still show built-in songs cleanly
-          state.songs = cloneData(DEFAULT_SONGS);
-        }
+        state.songs = cloudSongs.length > 0 ? cloudSongs : cloneData(DEFAULT_SONGS);
         ensureCurrentSongSelected();
         renderAll();
       },
@@ -333,11 +447,7 @@ async function startAuthenticatedSession(user) {
   unsubscribers.push(
     subscribeSetlist(
       (songIds) => {
-        if (Array.isArray(songIds)) {
-          state.setlist = songIds;
-        } else {
-          state.setlist = [...DEFAULT_SETLIST_IDS];
-        }
+        state.setlist = Array.isArray(songIds) ? songIds : [...DEFAULT_SETLIST_IDS];
         ensureCurrentSongSelected();
         renderAll();
       },
@@ -345,7 +455,6 @@ async function startAuthenticatedSession(user) {
     )
   );
 
-  // Subscribe to permission status
   if (state.isAdmin) {
     unsubscribers.push(
       subscribeAllEditRequests((reqs) => {
@@ -360,7 +469,18 @@ async function startAuthenticatedSession(user) {
         if (!el.adminModal.hidden) renderAdminModal();
       })
     );
-    // Check if Admin arrived via Gmail Approval link (?review=approve&uid=...)
+    unsubscribers.push(
+      subscribeAllUsers((users) => {
+        state.allUsers = users;
+        if (!el.adminModal.hidden) renderAdminModal();
+      })
+    );
+    unsubscribers.push(
+      subscribeAllPdfDownloads((logs) => {
+        state.allPdfDownloads = logs;
+        if (!el.adminModal.hidden) renderAdminModal();
+      })
+    );
     await handleGmailReviewUrlParams();
   } else {
     unsubscribers.push(
@@ -387,16 +507,17 @@ async function startAuthenticatedSession(user) {
 function showSignedOutGate() {
   clearCloudSubscriptions();
   state.user = null;
+  state.myProfile = null;
   state.isAdmin = false;
   state.isApprovedEditor = false;
   state.myEditRequest = null;
   state.allEditRequests = [];
   state.allApprovedEditors = [];
+  state.allUsers = [];
+  state.allPdfDownloads = [];
 
-  el.authLoading.hidden = true;
-  el.appShell.hidden = true;
-  el.authGate.hidden = false;
   el.authError.hidden = true;
+  showOnlyGate('auth');
 }
 
 // Rendering
@@ -411,8 +532,12 @@ function renderAll() {
 function renderUserRoleUi() {
   if (!state.user) return;
   const user = state.user;
+  const prof = state.myProfile;
 
-  el.userName.textContent = user.displayName || user.email || '教会成员';
+  const displayName = prof?.name || user.displayName || user.email || '教会成员';
+  const sectionShort = prof ? formatSectionLabel(prof.section, prof.otherSection) : '';
+  el.userName.textContent = sectionShort ? `${displayName} · ${sectionShort}` : displayName;
+
   if (user.photoURL && /^https?:\/\//.test(user.photoURL)) {
     el.userAvatar.src = user.photoURL;
     el.userAvatar.hidden = false;
@@ -453,8 +578,7 @@ function renderUserRoleUi() {
       state.myEditRequest?.status === 'pending' ? '⏳ 编辑申请审核中（查看）' : '🔑 申请编辑权限';
   }
 
-  // Edit button label
-  el.btnNewSong.textContent = canEdit ? '+ 新增歌曲 / 智能导入' : '🔒 申请编辑后新增歌曲';
+  el.btnNewSong.textContent = canEdit ? '+ 新增歌曲 / YouTube导入' : '🔒 申请编辑后新增歌曲';
   el.btnEditCurrent.textContent = canEdit ? '编辑' : '🔒 申请编辑';
 }
 
@@ -505,7 +629,6 @@ function renderSidebar() {
       const item = createSongListItem(song, {
         isSetlistMode: true,
         index,
-        total: validSetlistSongs.length,
         inSetlist: true
       });
       el.sidebarList.appendChild(item);
@@ -625,7 +748,6 @@ function renderStage() {
     song.tempo
   ].filter(Boolean).join(' · ');
 
-  // Render 12 key buttons
   el.keyButtons.innerHTML = '';
   const soundingBaseIdx = getKeyIndex(soundingKey);
   const origBaseIdx = getKeyIndex(origKey);
@@ -650,7 +772,6 @@ function renderStage() {
     el.keyButtons.appendChild(btn);
   });
 
-  // Capo & Status Badge
   el.capoSelect.value = String(capo);
   const shiftLabel = pref.transpose === 0 ? '' : ` (${pref.transpose > 0 ? '+' : ''}${pref.transpose})`;
   if (capo > 0) {
@@ -661,7 +782,6 @@ function renderStage() {
     el.keyStatusBadge.textContent = `原调 ${origKey}（未转调）`;
   }
 
-  // Render Chord Sheet
   const parsedLines = parseChordProForRender(song.content, displayShift, playedKey);
   el.chordSheet.innerHTML = '';
 
@@ -781,17 +901,20 @@ async function deleteSong(songId) {
   }
 }
 
-// Permission gate helper
 function requireEditPermission() {
   if (canEditSongs()) return true;
   openRequestEditModal();
   return false;
 }
 
-// Modal: Add / Edit Song
+// Modal: Add / Edit Song (with YouTube Auto-Import + 2-Line Smart Converter)
 function openSongModal(song = null) {
   if (!requireEditPermission()) return;
   el.songModal.hidden = false;
+  el.inputYoutubeUrl.value = '';
+  el.youtubeImportStatus.hidden = true;
+  el.youtubeImportStatus.innerHTML = '';
+
   if (song) {
     el.modalTitle.textContent = `编辑歌曲：${song.title}`;
     el.editSongId.value = song.id;
@@ -802,7 +925,7 @@ function openSongModal(song = null) {
     el.inputContent.value = song.content || '';
     el.smartImportPanel.classList.add('collapsed');
   } else {
-    el.modalTitle.textContent = '新增歌曲 / 智能导入';
+    el.modalTitle.textContent = '新增歌曲 / YouTube 智能导入';
     el.editSongId.value = '';
     el.inputTitle.value = '';
     el.inputArtist.value = '';
@@ -819,7 +942,7 @@ function closeSongModal() {
   el.songModal.hidden = true;
 }
 
-// Modal: PDF Choice
+// Modal: PDF Choice + Cloud Audit Logging
 function openPdfModal() {
   const song = getCurrentSong();
   if (!song) return;
@@ -862,13 +985,25 @@ function triggerPdfDownload(includeChords) {
     });
     closePdfModal();
     showToast(`已下载单页 PDF：${info.filename}`);
+
+    // Log PDF download event to Firestore for Admin audit
+    const keyLabel = includeChords
+      ? (capo > 0 ? `${soundingKey} (Capo ${capo}→${playedKey})` : `${soundingKey} 调`)
+      : '纯歌词版';
+    logPdfDownloadToCloud({
+      user: state.user,
+      profile: state.myProfile,
+      song,
+      includeChords,
+      keyLabel
+    }).catch((err) => console.warn('PDF log skipped:', err));
   } catch (err) {
     console.error('PDF export failed:', err);
     showToast('PDF 生成失败，请重试');
   }
 }
 
-// Modal: Request Edit Permission (Viewer -> Admin Gmail)
+// Modal: Request Edit Permission
 function openRequestEditModal() {
   renderRequestEditModal();
   el.reqEditModal.hidden = false;
@@ -883,10 +1018,11 @@ function renderRequestEditModal() {
   const user = state.user;
   if (!user) return;
 
+  const displayName = state.myProfile?.name || user.displayName || user.email;
   const { approveUrl } = buildApprovalUrls(user.uid);
-  const mailSubject = encodeURIComponent(`[KAOG中文部和弦谱] 申请编辑权限：${user.displayName || user.email}`);
+  const mailSubject = encodeURIComponent(`[KAOG中文部和弦谱] 申请编辑权限：${displayName}`);
   const mailBody = encodeURIComponent(
-    `管理员您好，\n\n我是 ${user.displayName || ''} (${user.email})，申请 KAOG中文部敬拜团和弦谱的编辑权限。\n\n请在 Gmail 中点击下方链接一键批准：\n${approveUrl}\n`
+    `管理员您好，\n\n我是 ${displayName} (${user.email})，申请 KAOG中文部敬拜团和弦谱的编辑权限。\n\n请在 Gmail 中点击下方链接一键批准：\n${approveUrl}\n`
   );
   el.linkMailtoAdmin.href = `mailto:${ADMIN_EMAIL}?subject=${mailSubject}&body=${mailBody}`;
 
@@ -911,9 +1047,10 @@ function renderRequestEditModal() {
   }
 }
 
-// Modal: Admin Approval Panel
-function openAdminModal() {
+// Modal: Admin Center (3 Tabs: Approvals / Members + Search + Kick / PDF Audit Log)
+function openAdminModal(initialTab = null) {
   if (!state.isAdmin) return;
+  if (initialTab) state.adminActiveTab = initialTab;
   renderAdminModal();
   el.adminModal.hidden = false;
 }
@@ -922,10 +1059,36 @@ function closeAdminModal() {
   el.adminModal.hidden = true;
 }
 
+function setAdminTab(tab) {
+  state.adminActiveTab = tab;
+  renderAdminModal();
+}
+
 function renderAdminModal() {
   const pending = state.allEditRequests.filter((r) => r.status === 'pending');
-  el.adminPendingList.innerHTML = '';
+  el.adminTabPendingCount.textContent = String(pending.length);
+  el.adminTabUsersCount.textContent = String(state.allUsers.length);
+  el.adminTabPdfsCount.textContent = String(state.allPdfDownloads.length);
 
+  el.adminTabApprovals.classList.toggle('active', state.adminActiveTab === 'approvals');
+  el.adminTabUsers.classList.toggle('active', state.adminActiveTab === 'users');
+  el.adminTabPdfs.classList.toggle('active', state.adminActiveTab === 'pdfs');
+
+  el.adminPanelApprovals.hidden = state.adminActiveTab !== 'approvals';
+  el.adminPanelUsers.hidden = state.adminActiveTab !== 'users';
+  el.adminPanelPdfs.hidden = state.adminActiveTab !== 'pdfs';
+
+  if (state.adminActiveTab === 'approvals') {
+    renderAdminApprovalsTab(pending);
+  } else if (state.adminActiveTab === 'users') {
+    renderAdminUsersTab();
+  } else if (state.adminActiveTab === 'pdfs') {
+    renderAdminPdfsTab();
+  }
+}
+
+function renderAdminApprovalsTab(pending) {
+  el.adminPendingList.innerHTML = '';
   if (pending.length === 0) {
     el.adminPendingList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:8px 2px;">暂无待审批的编辑申请。</div>`;
   } else {
@@ -979,10 +1142,8 @@ function renderAdminModal() {
     }
   }
 
-  // Approved editors list
   const editors = state.allApprovedEditors.filter((e) => e.approved);
   el.adminEditorsList.innerHTML = '';
-
   if (editors.length === 0) {
     el.adminEditorsList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:8px 2px;">目前仅管理员本人（${ADMIN_EMAIL}）拥有编辑权限。</div>`;
   } else {
@@ -1017,19 +1178,158 @@ function renderAdminModal() {
   }
 }
 
-// Handle deep links opened from Admin's Gmail (?review=approve&uid=... / ?review=reject&uid=... / ?review=panel)
+function renderAdminUsersTab() {
+  const q = state.adminUserSearch.trim().toLowerCase();
+  const totalUsers = state.allUsers.length;
+  const kickedCount = state.allUsers.filter((u) => u.kicked).length;
+  const totalVisits = state.allUsers.reduce((acc, u) => acc + (Number(u.visitCount) || 1), 0);
+
+  const filtered = state.allUsers.filter((u) => {
+    if (!q) return true;
+    const secLabel = formatSectionLabel(u.section, u.otherSection).toLowerCase();
+    return (
+      (u.name || '').toLowerCase().includes(q) ||
+      (u.displayName || '').toLowerCase().includes(q) ||
+      (u.email || '').toLowerCase().includes(q) ||
+      secLabel.includes(q) ||
+      (u.otherSection || '').toLowerCase().includes(q)
+    );
+  });
+
+  el.adminUsersSummary.textContent =
+    `共 ${totalUsers} 位不重复成员（已停用 ${kickedCount} 位）· 累计到访 ${totalVisits} 次` +
+    (q ? ` · 搜索匹配 ${filtered.length} 位` : '');
+
+  el.adminUsersList.innerHTML = '';
+  if (filtered.length === 0) {
+    el.adminUsersList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:12px 2px;">未找到匹配的成员记录。</div>`;
+    return;
+  }
+
+  for (const u of filtered) {
+    const isSelfAdmin = (u.email || '').toLowerCase() === ADMIN_EMAIL;
+    const secLabel = formatSectionLabel(u.section, u.otherSection);
+    const card = document.createElement('div');
+    card.className = 'admin-item';
+    card.innerHTML = `
+      <div class="admin-item-info">
+        <div class="admin-item-name">
+          ${escapeHtml(u.name || u.displayName || '未命名')}
+          <span class="section-tag">${escapeHtml(secLabel)}</span>
+          ${isSelfAdmin ? '<span class="section-tag" style="color:var(--chord-color);">👑 管理员</span>' : ''}
+          ${u.kicked ? '<span class="status-kicked-tag">已踢出 (Kicked)</span>' : ''}
+        </div>
+        <div class="admin-item-sub">${escapeHtml(u.email || '')}</div>
+        <div class="visit-meta">
+          <span>📊 到访 <strong>${Number(u.visitCount) || 1}</strong> 次</span>
+          <span>🕒 最近登录：${escapeHtml(formatDateTime(u.lastLoginAt))}</span>
+        </div>
+      </div>
+      <div class="admin-item-actions"></div>
+    `;
+
+    const actions = card.querySelector('.admin-item-actions');
+    if (!isSelfAdmin) {
+      if (u.kicked) {
+        const btnRestore = document.createElement('button');
+        btnRestore.type = 'button';
+        btnRestore.className = 'btn btn-primary';
+        btnRestore.textContent = '♻️ 恢复账号';
+        btnRestore.addEventListener('click', async () => {
+          btnRestore.disabled = true;
+          try {
+            await adminRestoreUser(u.uid);
+            showToast(`已恢复 ${u.name || u.email} 的访问权限`);
+          } catch (err) {
+            console.error(err);
+            showToast('恢复失败，请重试');
+            btnRestore.disabled = false;
+          }
+        });
+        actions.append(btnRestore);
+      } else {
+        const btnKick = document.createElement('button');
+        btnKick.type = 'button';
+        btnKick.className = 'btn btn-danger';
+        btnKick.textContent = '🚫 踢出 (Kick)';
+        btnKick.addEventListener('click', async () => {
+          if (!confirm(`确定要踢出账号「${u.name || u.email}」吗？踢出后对方将立即无法进入歌库，且编辑权限会被移除。`)) return;
+          btnKick.disabled = true;
+          try {
+            await adminKickUser(u.uid);
+            showToast(`已踢出 ${u.name || u.email}`);
+          } catch (err) {
+            console.error(err);
+            showToast('操作失败，请重试');
+            btnKick.disabled = false;
+          }
+        });
+        actions.append(btnKick);
+      }
+    }
+
+    el.adminUsersList.appendChild(card);
+  }
+}
+
+function renderAdminPdfsTab() {
+  const q = state.adminPdfSearch.trim().toLowerCase();
+  const filtered = state.allPdfDownloads.filter((item) => {
+    if (!q) return true;
+    return (
+      (item.userName || '').toLowerCase().includes(q) ||
+      (item.email || '').toLowerCase().includes(q) ||
+      (item.section || '').toLowerCase().includes(q) ||
+      (item.songTitle || '').toLowerCase().includes(q)
+    );
+  });
+
+  el.adminPdfsSummary.textContent =
+    `累计下载 PDF ${state.allPdfDownloads.length} 次` +
+    (q ? ` · 当前筛选 ${filtered.length} 条` : '');
+
+  el.adminPdfsList.innerHTML = '';
+  if (filtered.length === 0) {
+    el.adminPdfsList.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:12px 2px;">暂无匹配的 PDF 下载记录。</div>`;
+    return;
+  }
+
+  for (const log of filtered) {
+    const modeLabel = log.mode === 'lyrics-only' ? '🎤 纯歌词版' : `🎸 含和弦 · ${log.keyLabel || ''}`;
+    const card = document.createElement('div');
+    card.className = 'admin-item';
+    card.innerHTML = `
+      <div class="admin-item-info">
+        <div class="admin-item-name">
+          《${escapeHtml(log.songTitle || '未命名')}》
+          <span class="pdf-mode-pill">${escapeHtml(modeLabel)}</span>
+        </div>
+        <div class="admin-item-sub">
+          👤 <strong>${escapeHtml(log.userName || '')}</strong>
+          <span class="section-tag">${escapeHtml(log.section || '')}</span>
+          · ${escapeHtml(log.email || '')}
+        </div>
+        <div class="visit-meta">
+          <span>🕒 下载时间：${escapeHtml(formatDateTime(log.downloadedAt))}</span>
+        </div>
+      </div>
+    `;
+    el.adminPdfsList.appendChild(card);
+  }
+}
+
+// Handle deep links opened from Admin's Gmail
 async function handleGmailReviewUrlParams() {
   const params = new URLSearchParams(window.location.search);
   const reviewAction = params.get('review');
   const targetUid = params.get('uid');
   if (!reviewAction) return;
 
-  // Clean URL query string without reloading
   const cleanUrl = `${window.location.origin}${window.location.pathname}`;
   window.history.replaceState({}, document.title, cleanUrl);
 
   if (reviewAction === 'panel') {
-    openAdminModal();
+    openAdminModal('approvals');
     return;
   }
 
@@ -1081,7 +1381,7 @@ function escapeHtml(str) {
 
 // Event Listeners
 function bindEvents() {
-  // Google Sign-In button
+  // Google Sign-In
   el.btnGoogleLogin.addEventListener('click', async () => {
     el.btnGoogleLogin.disabled = true;
     el.authError.hidden = true;
@@ -1089,11 +1389,11 @@ function bindEvents() {
       await loginWithGoogle();
     } catch (err) {
       console.error('Google Sign-In error:', err);
-      let friendly = 'Google 登录失败，请重试。';
+      let friendly = 'Google 登录失败，请重试 / Google Sign-In failed.';
       if (err?.code === 'auth/popup-closed-by-user') {
-        friendly = '登录窗口已关闭，请重新点击按钮完成 Google 登录。';
+        friendly = '登录窗口已关闭，请重新点击完成登录 / Sign-in window was closed.';
       } else if (err?.code === 'auth/unauthorized-domain') {
-        friendly = '当前域名尚未加入授权列表，请使用官方公开链接 https://kaog-cn-worship.web.app 访问。';
+        friendly = '请使用官方链接 https://kaog-cn-worship.web.app 登录访问。';
       } else if (err?.message) {
         friendly = `登录失败：${err.message}`;
       }
@@ -1103,6 +1403,63 @@ function bindEvents() {
       el.btnGoogleLogin.disabled = false;
     }
   });
+
+  // Bilingual Onboarding Profile Form
+  document.querySelectorAll('input[name="profileSection"]').forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      const isOthers = e.target.value === 'Others';
+      el.otherSectionWrap.hidden = !isOthers;
+      el.inputOtherSection.required = isOthers;
+      if (isOthers) el.inputOtherSection.focus();
+    });
+  });
+
+  el.profileForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.user) return;
+    el.profileError.hidden = true;
+
+    const name = el.inputProfileName.value.trim();
+    const selectedRadio = document.querySelector('input[name="profileSection"]:checked');
+    const section = selectedRadio ? selectedRadio.value : '';
+    const otherSection = el.inputOtherSection.value.trim();
+
+    if (!name) {
+      el.profileError.textContent = '请填写您的名字 / Please enter your name.';
+      el.profileError.hidden = false;
+      return;
+    }
+    if (!section) {
+      el.profileError.textContent = '请选择您的部门 / Please select your section.';
+      el.profileError.hidden = false;
+      return;
+    }
+    if (section === 'Others' && !otherSection) {
+      el.profileError.textContent = '选择「其他 (Others)」时，请填写您来自哪一个教会或部门 / Please specify where you are from.';
+      el.profileError.hidden = false;
+      el.inputOtherSection.focus();
+      return;
+    }
+
+    el.btnSaveProfile.disabled = true;
+    el.btnSaveProfile.textContent = '正在保存 / Saving...';
+    try {
+      const profile = await createUserProfile(state.user, { name, section, otherSection });
+      state.myProfile = profile;
+      await startAuthenticatedAppSession(state.user);
+      showToast(`欢迎 ${name}！资料已保存`);
+    } catch (err) {
+      console.error('Save profile error:', err);
+      el.profileError.textContent = '保存失败，请检查网络后重试 / Failed to save profile.';
+      el.profileError.hidden = false;
+    } finally {
+      el.btnSaveProfile.disabled = false;
+      el.btnSaveProfile.textContent = '完成并进入歌库 / Save & Continue';
+    }
+  });
+
+  el.btnProfileLogout.addEventListener('click', () => logoutUser());
+  el.btnKickedLogout.addEventListener('click', () => logoutUser());
 
   el.btnLogout.addEventListener('click', async () => {
     if (!confirm('确定退出当前 Google 账号吗？')) return;
@@ -1139,12 +1496,74 @@ function bindEvents() {
     if (song) openSongModal(song);
   });
 
+  // YouTube Smart Auto-Import Button
+  el.btnYoutubeImport.addEventListener('click', async () => {
+    const url = el.inputYoutubeUrl.value.trim();
+    if (!url) {
+      showToast('请先粘贴 YouTube 歌曲链接');
+      el.inputYoutubeUrl.focus();
+      return;
+    }
+    el.btnYoutubeImport.disabled = true;
+    el.btnYoutubeImport.textContent = '正在识曲与联网找歌词...';
+    el.youtubeImportStatus.hidden = false;
+    el.youtubeImportStatus.textContent = '⏳ 正在识别 YouTube 视频信息并自动联网检索歌词与和弦...';
+
+    try {
+      const preferredKey = el.inputKey.value || 'G';
+      const result = await recognizeAndImportFromYouTube(url, preferredKey);
+
+      if (result.title) el.inputTitle.value = result.title;
+      if (result.artist) el.inputArtist.value = result.artist;
+      if (result.originalKey) el.inputKey.value = result.originalKey;
+      if (result.tempo) el.inputTempo.value = result.tempo;
+      if (result.content) el.inputContent.value = result.content;
+
+      const searchLinkHtml = `<a href="${escapeHtml(result.chordSearchUrl)}" target="_blank" rel="noopener noreferrer">🔍 查看网上原版和弦谱</a>`;
+
+      if (result.source === 'curated-bank') {
+        el.youtubeImportStatus.innerHTML =
+          `✅ 精准匹配敬拜曲库：<strong>《${escapeHtml(result.title)}》</strong>（${escapeHtml(result.artist)}，原调 ${escapeHtml(result.originalKey)}），已自动导入完整歌词与准确和弦！保存后 12 个调均可一键转调。 ${searchLinkHtml}`;
+        showToast(`已从 YouTube 精准导入《${result.title}》完整和弦谱！`);
+      } else if (result.source === 'online-lyrics') {
+        el.youtubeImportStatus.innerHTML =
+          `✅ 已识别 <strong>《${escapeHtml(result.title)}》</strong> 并成功联网自动抓到歌词，已按 ${escapeHtml(result.originalKey)} 调自动配好可全 12 调一键转调的和弦框架！您可直接保存或微调和弦，也可 ${searchLinkHtml} 复制到下方智能转换。`;
+        showToast(`已自动联网抓到《${result.title}》歌词并导入！`);
+      } else {
+        el.youtubeImportStatus.innerHTML =
+          `ℹ️ 已识别歌名 <strong>《${escapeHtml(result.title)}》</strong>（${escapeHtml(result.artist || '未知歌手')}），但公共歌词库暂未收录这首歌的纯文本。请点击 ${searchLinkHtml} 复制两行式和弦谱粘贴到下方「智能识别两行式和弦谱」一键导入！`;
+        showToast(`已识别歌名《${result.title}》，请粘贴歌词或和弦谱`);
+      }
+    } catch (err) {
+      el.youtubeImportStatus.textContent = `⚠️ ${err?.message || '识别失败，请检查 YouTube 链接是否正确'}`;
+      showToast(err?.message || 'YouTube 识别失败');
+    } finally {
+      el.btnYoutubeImport.disabled = false;
+      el.btnYoutubeImport.textContent = '✨ 一键识别导入';
+    }
+  });
+
+  // Admin Center Controls & Search Bars
   el.btnRequestEditSidebar.addEventListener('click', openRequestEditModal);
-  el.btnOpenAdmin.addEventListener('click', openAdminModal);
-  el.btnOpenAdminSidebar.addEventListener('click', openAdminModal);
+  el.btnOpenAdmin.addEventListener('click', () => openAdminModal());
+  el.btnOpenAdminSidebar.addEventListener('click', () => openAdminModal());
   el.btnCloseAdminModal.addEventListener('click', closeAdminModal);
   el.adminModal.addEventListener('click', (e) => {
     if (e.target === el.adminModal) closeAdminModal();
+  });
+
+  el.adminTabApprovals.addEventListener('click', () => setAdminTab('approvals'));
+  el.adminTabUsers.addEventListener('click', () => setAdminTab('users'));
+  el.adminTabPdfs.addEventListener('click', () => setAdminTab('pdfs'));
+
+  el.adminUserSearch.addEventListener('input', (e) => {
+    state.adminUserSearch = e.target.value;
+    renderAdminUsersTab();
+  });
+
+  el.adminPdfSearch.addEventListener('input', (e) => {
+    state.adminPdfSearch = e.target.value;
+    renderAdminPdfsTab();
   });
 
   // Request edit modal events
@@ -1161,7 +1580,11 @@ function bindEvents() {
     el.btnSubmitReq.textContent = '正在提交并发送邮件...';
     try {
       const reason = el.inputReqReason.value.trim();
-      const res = await submitEditPermissionRequest(state.user, reason, state.myEditRequest);
+      const userWithName = {
+        ...state.user,
+        displayName: state.myProfile?.name || state.user.displayName || state.user.email
+      };
+      const res = await submitEditPermissionRequest(userWithName, reason, state.myEditRequest);
       renderRequestEditModal();
       showToast(
         res.emailSent
@@ -1227,7 +1650,7 @@ function bindEvents() {
     }
   });
 
-  // Transpose -1 / +1 / Reset / Capo (always allowed for every signed-in member!)
+  // Transpose -1 / +1 / Reset / Capo
   el.btnTransposeDown.addEventListener('click', () => {
     const song = getCurrentSong();
     if (!song) return;
@@ -1315,7 +1738,6 @@ function bindEvents() {
     applyUiPreferences();
   });
 
-  // Setlist Navigation
   el.btnPrevSong.addEventListener('click', () => navigateSong(-1));
   el.btnNextSong.addEventListener('click', () => navigateSong(1));
 
@@ -1368,7 +1790,7 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
-    if (!state.user) return;
+    if (!state.user || el.appShell.hidden) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -1390,26 +1812,23 @@ function bindEvents() {
   });
 }
 
-// Register Service Worker for PWA
 function registerSW() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 }
 
-// Bootstrap
 async function init() {
   loadPersonalPrefs();
   applyUiPreferences();
   bindEvents();
   registerSW();
 
-  // Check if returning from iOS PWA redirect login
   await consumeRedirectLogin();
 
   subscribeAuth((user) => {
     if (user) {
-      startAuthenticatedSession(user);
+      handleSignedInUser(user);
     } else {
       showSignedOutGate();
     }
