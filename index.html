@@ -271,13 +271,25 @@
         <!-- YouTube Link Smart Auto-Import Box -->
         <div class="youtube-import-box">
           <div class="smart-import-header">
-            <span class="yt-badge">🎬 粘贴 YouTube 链接一键智能识曲 &amp; 联网找歌词和弦</span>
+            <span class="yt-badge">🎬 粘贴 YouTube 链接：先上网找歌词核对确认，找不到才自动导入</span>
           </div>
           <div class="yt-input-row">
             <input id="input-youtube-url" type="url" placeholder="粘贴 YouTube 链接（支持 youtube.com / youtu.be）..." />
-            <button type="button" id="btn-youtube-import" class="btn btn-primary">✨ 一键识别导入</button>
+            <button type="button" id="btn-youtube-import" class="btn btn-primary">🔍 识曲并联网核对歌词</button>
           </div>
           <div id="youtube-import-status" class="yt-status" hidden></div>
+          <!-- Online Lyrics Verification Preview Box -->
+          <div id="youtube-verify-box" class="yt-verify-box" hidden>
+            <div class="yt-verify-header">
+              <strong id="yt-verify-title">请确认以下网上搜到的歌词是否正确：</strong>
+              <div id="yt-verify-tabs" class="yt-verify-tabs"></div>
+            </div>
+            <pre id="yt-verify-preview" class="yt-verify-preview"></pre>
+            <div class="yt-verify-actions">
+              <button type="button" id="btn-yt-cancel-verify" class="btn btn-ghost">取消</button>
+              <button type="button" id="btn-yt-confirm-import" class="btn btn-primary">✅ 确认歌词无误并导入</button>
+            </div>
+          </div>
         </div>
 
         <div class="form-row">
