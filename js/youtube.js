@@ -52,7 +52,8 @@ const WORSHIP_CHORD_BANK = [
     originalKey: 'A',
     tempo: '127 BPM',
     content: `[Intro]
-[A]Let everything that has breath, praise the Lord, praise the Lord
+[A]Let everything that has breath
+Praise the Lord, praise the Lord
 
 [Verse 1]
 [A]I'll praise in the valley, [D/A]praise on the moun[A]tain
@@ -64,15 +65,16 @@ const WORSHIP_CHORD_BANK = [
 [E]As long as I'm breathing, [D]I've got a reason to
 
 [Chorus]
-[F#m]Praise the [D]Lord, oh my [A]soul [E]
-[F#m]I won't be [D]quiet, my God is [A]alive, how could I keep it in[E]side
-[F#m]Praise the [D]Lord, oh my [A]soul [E]
+[F#m]Praise the [D]Lord, oh, my [A]soul [E]
+[F#m]I won't be [D]quiet, my God is [A]alive
+So how could I keep it in[E]side?
+[F#m]Praise the [D]Lord, oh, my [A]soul [E]
 
 [Verse 2]
 [A]I'll praise when I feel it, [D/A]and I'll praise when I [A]don't
 [E]I'll praise 'cause I know, [D]You're still in con[A]trol
-[A]'Cause my praise is a weapon, [D/A]it's more than a [A]sound
-[E]My praise is the shout, [D]that brings Jericho [A]down
+[A]My praise is a weapon, [D/A]it's more than a [A]sound
+[E]Oh, my praise is the shout, [D]that brings Jericho [A]down
 
 [Bridge]
 [A]I'll praise 'cause You're sovereign, [Bm]praise 'cause You [C#m]reign
