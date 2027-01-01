@@ -320,8 +320,477 @@ And lead me in Your [G]love to those a[Am7]round me
 [Ab]Halle[Eb]lujah, [Bb]death has lost its grip on [Cm]me
 You have broken every [Ab]chain, there's salvation in Your [Eb]name
 [Bb]Jesus Christ, my living [Eb]hope`
+  },
+  {
+    aliases: ['深深爱你', 'loveYoudeeply'],
+    title: '深深爱你',
+    artist: '赞美之泉',
+    originalKey: 'G',
+    tempo: '68 BPM',
+    content: `[Verse]
+[G]我生命中最[D/F#]渴望的一件事，[Em]切慕你单[Bm]单寻求你
+[C]用我全心全[G/B]意，用我全力[Am7]爱慕你，[D]渴慕见到你荣面
+
+[Chorus]
+[G]让我爱慕[D/F#]你，[Em]让我爱慕[Bm]你
+[C]倾倒我的生[G/B]命，[Am7]你是我唯一[D]所求
+[G]让我贴近[D/F#]你，[Em]让我贴近[Bm]你
+[C]我愿一生跟[G/B]随你，[Am7]深深[D]爱你我[G]主`
+  },
+  {
+    aliases: ['沙漠中的赞美', 'praiseinthedesert'],
+    title: '沙漠中的赞美',
+    artist: '赞美之泉',
+    originalKey: 'G',
+    tempo: '74 BPM',
+    content: `[Verse]
+[G]当我走过[D/F#]干渴的沙漠，[Em]你是我[Bm]生命活水泉源
+[C]当我面临[G/B]黑夜的幽谷，[Am7]你的恩典[D]照亮我前路
+
+[Chorus]
+[G]我要在沙漠[D/F#]中大声赞美你，[Em]我要在旷野[Bm]中呼求你的名
+[C]你使江河[G/B]在沙漠涌流，[Am7]你使旷野[D]开出道路
+[G]我要在试炼[D/F#]中依然信靠你，[Em]我要在软弱[Bm]中宣告你得胜
+[C]因为你是[G/B]永不改变的神，[Am7]是我[D]永远的[G]拯救`
+  },
+  {
+    aliases: ['主我邀请你', '主我邀请你进入我心'],
+    title: '主我邀请你',
+    artist: '小羊诗歌',
+    originalKey: 'C',
+    tempo: '68 BPM',
+    content: `[Verse]
+[C]主，我邀请[G/B]你，进[Am]入我的心，[Em]作我生命的[F]主宰
+[C/E]管理我一[Dm7]生，让[G]我贴近你心[C]怀
+
+[Chorus]
+[F]除你以[G/F]外，在天上[Em]我还能有[Am]谁
+[Dm7]除你以[G]外，在地上[C]我也没有[C7]所爱慕
+[F]虽然我肉[G/F]体，和我心[Em]肠都衰[Am]残
+[Dm7]但神是我[G]心里的力[C]量`
+  },
+  {
+    aliases: ['我们爱让世界不一样', '我们爱'],
+    title: '我们爱（让世界不一样）',
+    artist: '赞美之泉',
+    originalKey: 'G',
+    tempo: '74 BPM',
+    content: `[Verse]
+[G]你和我是天[D/F#]父爱的创造，[Em]每个人有最[Bm]美的梦想
+[C]一路上彼[G/B]此照亮，[Am7]扶持拥抱，[D]我们的爱让世界不一样
+
+[Chorus]
+[G]我们爱，因[D/F#]神先爱我们，[Em]虽你我不[Bm]一样，我们一路唱
+[C]走往祝福的[G/B]方向，[Am7]我们爱，因[D]神先爱我们
+[G]心再坚强，[D/F#]也不要独自[Em]飞翔，[Bm]只要微笑，[C]只要原谅
+[Am7]有你爱的地方，[D]就是天[G]堂`
+  },
+  {
+    aliases: ['最珍贵的角落', 'themostpreciouscorner'],
+    title: '最珍贵的角落',
+    artist: '赞美之泉',
+    originalKey: 'D',
+    tempo: '72 BPM',
+    content: `[Verse]
+[D]谢谢你，在我[A/C#]最孤单时候，[Bm]陪伴我走过[F#m]风和雨
+[G]谢谢你，在我[D/F#]最软弱时候，[Em7]用爱将我紧[A]紧拥抱
+
+[Chorus]
+[D]在我心里有[A/C#]一个最珍贵[Bm]的角落，[F#m]那是你为我[G]预备的家
+[D/F#]无论世界[Em7]多喧哗，[A]有你同在就有平安
+[D]在我心里有[A/C#]一个最温暖[Bm]的角落，[F#m]收藏着你[G]不变的爱
+[D/F#]一生一世[Em7]跟随你，[A]永不离[D]开`
+  },
+  {
+    aliases: ['主你是我力量', 'youaremystrength'],
+    title: '主你是我力量',
+    artist: '赞美之泉',
+    originalKey: 'G',
+    tempo: '72 BPM',
+    content: `[Verse]
+[G]我的力量，[D/F#]我的诗歌，[Em]你是我[Bm]唯一的拯救
+[C]我的盾牌，[G/B]我的高台，[Am7]我全心[D]信靠你
+
+[Chorus]
+[G]主你是[D/F#]我力量，[Em]你是我的[Bm]盼望
+[C]在软弱[G/B]时候，你[Am7]恩典够我[D]用
+[G]主你是[D/F#]我力量，[Em]你是我的[Bm]避难所
+[C]我一生[G/B]高举你，[Am7]赞美[D]到永[G]远`
+  },
+  {
+    aliases: ['敬拜的心', 'heartofworship'],
+    title: '敬拜的心',
+    artist: '约书亚乐团',
+    originalKey: 'D',
+    tempo: '68 BPM',
+    content: `[Verse]
+[D]当音乐渐[A]渐安静，一[Em7]切都停息，我[A]来到你面前
+[D]带来一首[A]心里的歌，献[Em7]上我一切，[A]单单为你而唱
+
+[Pre-Chorus]
+[Em7]你所看[D/F#]重远超[A]过外在歌声，[Em7]你鉴察[D/F#]我内心[A]深处
+
+[Chorus]
+[D]我要回到[A]敬拜的中心，一[Em7]切都是为[G]你，一切[A]都是为你，[D]耶稣
+[D]主我向你[A]献上我全心，一[Em7]切都是为[G]你，一切[A]都是为你，[D]耶稣`
+  },
+  {
+    aliases: ['恩典已降临', 'gracehascome'],
+    title: '恩典已降临',
+    artist: '约书亚乐团',
+    originalKey: 'G',
+    tempo: '76 BPM',
+    content: `[Verse]
+[G]奇妙恩典，[D/F#]从天降下，[Em]拯救我脱[Bm]离黑暗权势
+[C]你的宝血，[G/B]洗净我罪，[Am7]使我成为[D]新造的人
+
+[Chorus]
+[G]恩典已降[D/F#]临，[Em]荣耀归于[Bm]你
+[C]你打开天[G/B]门，倾倒[Am7]你慈爱与[D]怜悯
+[G]恩典已降[D/F#]临，[Em]我们欢呼[Bm]赞美
+[C]全地要宣[G/B]告，耶稣[Am7]基督是[D]永恒君[G]王`
+  },
+  {
+    aliases: ['hereiamtoworship', '我在这里敬拜'],
+    title: 'Here I Am to Worship',
+    artist: 'Tim Hughes',
+    originalKey: 'E',
+    tempo: '68 BPM',
+    content: `[Verse 1]
+[E]Light of the [B]world, You stepped [F#m]down into darkness
+[E]Opened my [B]eyes, let me [A]see
+[E]Beauty that [B]made this [F#m]heart adore You
+[E]Hope of a [B]life spent with [A]You
+
+[Chorus]
+So here I am to [E]worship, here I am to [B/D#]bow down
+Here I am to [E/G#]say that You're my [A]God
+You're altogether [E]lovely, altogether [B/D#]worthy
+Altogether [E/G#]wonderful to [A]me
+
+[Bridge]
+[B]I'll never [E/G#]know how [A]much it cost
+[B]To see my [E/G#]sin up[A]on that cross`
+  },
+  {
+    aliases: ['howgreatisourgod', '我神真伟大'],
+    title: 'How Great Is Our God',
+    artist: 'Chris Tomlin',
+    originalKey: 'C',
+    tempo: '76 BPM',
+    content: `[Verse 1]
+The [C]splendor of a King, [Am7]clothed in majesty
+Let all the earth re[F]joice, all the earth rejoice
+He [C]wraps Himself in light, and [Am7]darkness tries to hide
+And trembles at His [F]voice, trembles at His voice
+
+[Chorus]
+How [C]great is our God, sing with me
+How [Am7]great is our God, and all will see
+How [F]great, how [G]great is our [C]God
+
+[Bridge]
+[C]Name above all names, [Am7]worthy of all praise
+My [F]heart will sing how [G]great is our [C]God`
+  },
+  {
+    aliases: ['greatareyoulord', '你真伟大主'],
+    title: 'Great Are You Lord',
+    artist: 'All Sons & Daughters',
+    originalKey: 'G',
+    tempo: '72 BPM',
+    content: `[Verse]
+[C]You give life, You are [Em]love, You bring [D]light to the darkness
+[C]You give hope, You re[Em]store every [D]heart that is broken
+[C]Great are [Em]You, [D]Lord
+
+[Chorus]
+It's Your [C]breath in our [Em]lungs, so we [D]pour out our praise, we pour out our praise
+It's Your [C]breath in our [Em]lungs, so we [D]pour out our praise to You only
+
+[Bridge]
+[G]All the earth will shout Your praise, our [Gsus4]hearts will cry, these bones will sing
+[C]Great are [G]You, Lord`
+  },
+  {
+    aliases: ['oceans', 'wherefeetmayfail', '海洋'],
+    title: 'Oceans (Where Feet May Fail)',
+    artist: 'Hillsong United',
+    originalKey: 'D',
+    tempo: '66 BPM',
+    content: `[Verse 1]
+[Bm]You call me out upon the [A/C#]waters, the great un[D]known where feet may [A]fail [G]
+[Bm]And there I find You in the [A/C#]mystery, in oceans [D]deep my faith will [A]stand [G]
+
+[Chorus]
+[G]And I will [D]call upon Your [A]name, and keep my [G]eyes above the [D]waves [A]
+When oceans [G]rise, my soul will [D]rest in Your em[A]brace
+For I am [G]Yours and [A]You are [Bm]mine
+
+[Bridge]
+[Bm]Spirit lead me where my [G]trust is without borders
+Let me [D]walk upon the waters wher[A]ever You would call me
+[Bm]Take me deeper than my [G]feet could ever wander
+And my [D]faith will be made stronger in the [A]presence of my Savior`
+  },
+  {
+    aliases: ['amazinggracemychainsaregone', 'amazinggrace', '奇异恩典'],
+    title: 'Amazing Grace (My Chains Are Gone)',
+    artist: 'Chris Tomlin',
+    originalKey: 'F',
+    tempo: '68 BPM',
+    content: `[Verse 1]
+[F]Amazing grace, how [Bb/F]sweet the [F]sound
+That saved a wretch like [C/F]me
+[F]I once was lost, but [Bb/F]now I'm [F]found
+Was blind, but [C/F]now I [F]see
+
+[Chorus]
+[Bb]My chains are gone, I've been set [F/A]free
+My God, my [Bb]Savior has ransomed [F/A]me
+And like a [Bb]flood His mercy [F/A]reigns
+Unending [Gm7]love, [C]amazing [F]grace`
+  },
+  {
+    aliases: ['holyforever', '圣洁永存'],
+    title: 'Holy Forever',
+    artist: 'Chris Tomlin / CeCe Winans',
+    originalKey: 'Db',
+    tempo: '72 BPM',
+    content: `[Verse 1]
+[Db]A thousand generations falling [Gb]down in wor[Db]ship
+To sing the song of ages to the [Bbm]Lamb [Ab]
+[Db]And all who've gone before us and all who [Gb]will be[Db]lieve
+Will sing the song of ages to the [Bbm]Lamb [Ab]
+
+[Pre-Chorus]
+[Gb]Your name is the [Bbm]highest, Your name is the [Ab]greatest
+Your name stands a[Bbm]bove them [Ebm7]all
+
+[Chorus]
+And the angels cry [Gb]Ho[Bbm]ly, all creation cries [Ab]Ho[Db/F]ly
+You are lifted high [Bbm]Ho[Ebm7]ly, holy for[Ab]ever [Db]`
+  },
+  {
+    aliases: ['gratitude', '感恩'],
+    title: 'Gratitude',
+    artist: 'Brandon Lake',
+    originalKey: 'B',
+    tempo: '78 BPM',
+    content: `[Verse 1]
+[B]All my words fall short, [G#m]I got nothing new
+[F#]How could I express [E]all my gratitude?
+[B]I could sing these songs [G#m]as I often do
+[F#]But every song must end, [E]and You never do
+
+[Chorus]
+So I throw up my [B]hands and praise You again and [F#]again
+'Cause all that I have is a [E]hallelujah, [G#m]hallelujah [F#]
+And I know it's not [B]much, but I've nothing else fit for a [F#]King
+Except for a heart singing [E]hallelujah, [G#m]halle[F#]lujah [B]`
+  },
+  {
+    aliases: ['firmfoundation', 'hewon\'t', '坚固磐石'],
+    title: 'Firm Foundation (He Won\'t)',
+    artist: 'Cody Carnes / Maverick City',
+    originalKey: 'Bb',
+    tempo: '75 BPM',
+    content: `[Verse 1]
+[Bb]Christ is my firm foundation, the [Gm7]rock on which I [F]stand
+[Bb]When everything around me is shaken, I've [Gm7]never been more [F]glad
+That I [Eb]put my faith in Jesus, 'cause He's [Bb/D]never let me [F]down
+He's [Eb]faithful through generations, so [Bb/D]why would He fail [F]now? He [Bb]won't
+
+[Chorus]
+[Eb]I've still got joy in [Bb]chaos, I've got [Gm7]peace that makes no [F]sense
+So I [Eb]won't be going [Bb]under, I'm not [Gm7]held by my own [F]strength
+'Cause I've [Eb]built my life on [Bb]Jesus, He's [Gm7]never let me [F]down
+He's [Eb]faithful in every [Bb]season, so [Gm7]why would He fail [F]now? He [Bb]won't`
+  },
+  {
+    aliases: ['igiveyoumyheart', '我心献给你'],
+    title: 'This Is My Desire (I Give You My Heart)',
+    artist: 'Hillsong Worship',
+    originalKey: 'G',
+    tempo: '70 BPM',
+    content: `[Verse]
+[G]This is my de[Em]sire, to [C]honor [G]You [D]
+[Em]Lord, with all my [G]heart I [F]worship [C]You [D]
+[G]All I have with[Em]in me, I [C]give You [G]praise [D]
+[Em]All that I a[G]dore is [F]in [C]You [D]
+
+[Chorus]
+[G]Lord, I give You my [D/F#]heart, I give You my [Am7]soul
+I [C/D]live for [D]You a[G]lone
+Every breath that I [D/F#]take, every moment I'm a[Am7]wake
+Lord, [C/D]have Your [D]way in [G]me`
+  },
+  {
+    aliases: ['cornerstone', '房角石'],
+    title: 'Cornerstone',
+    artist: 'Hillsong Worship',
+    originalKey: 'C',
+    tempo: '71 BPM',
+    content: `[Verse 1]
+[C]My hope is built on nothing less than [F]Jesus' blood and [G]righteousness
+[Am]I dare not trust the [Am/G]sweetest frame, but [F]wholly trust in [G]Jesus' [C]Name
+
+[Chorus]
+[F]Christ a[Am]lone, [G]Cornerstone
+[C/E]Weak made [F]strong in the [Am]Savior's [G]love
+Through the [C]storm, He is [F]Lord, [Am]Lord of [G]all [C]`
   }
 ];
+
+// Official Chinese -> English worship song title map (instant offline lookup)
+const CHINESE_TO_ENGLISH_MAP = {
+  '恩典之路': 'The Path of Grace',
+  '赞美之泉': 'Stream of Praise',
+  '有一位神': 'There Is a God',
+  '全新的你': 'A New You',
+  '脚步': 'Footsteps',
+  '点燃': 'Ignite',
+  '满有能力': 'I Am Free',
+  '将天敞开': 'Open Heaven',
+  '天父的花园': "Father's Garden",
+  '这一生最美的祝福': 'The Most Beautiful Blessing',
+  '爱我愿意': 'Yes, I Will',
+  '深深爱你': 'Deeply In Love With You',
+  '沙漠中的赞美': 'Praise in the Desert',
+  '主我邀请你': 'Lord, I Invite You',
+  '我们爱让世界不一样': 'We Love',
+  '我们爱': 'We Love',
+  '最珍贵的角落': 'The Most Precious Corner',
+  '主你是我力量': 'You Are My Strength',
+  '敬拜的心': 'The Heart of Worship',
+  '恩典已降临': 'Grace Has Come',
+  '奇异恩典': 'Amazing Grace',
+  '何等荣美的名': 'What a Beautiful Name',
+  '我神真伟大': 'How Great Is Our God',
+  '你真伟大主': 'Great Are You Lord',
+  '坚固磐石': 'Firm Foundation',
+  '房角石': 'Cornerstone',
+  '圣洁永存': 'Holy Forever',
+  '感恩': 'Gratitude',
+  '我在这里敬拜': 'Here I Am to Worship',
+  '神的良善': 'Goodness of God'
+};
+
+/**
+ * Synchronous helper: if a Chinese song title has no English bracket yet and matches
+ * our known church worship title map, return `中文歌名 (English Title)`.
+ */
+export function formatKnownBilingualTitle(title) {
+  const raw = String(title || '').trim();
+  if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return raw;
+  // Already has English text inside parentheses
+  if (/[（(][^）)]*[A-Za-z]{2,}[^）)]*[）)]/.test(raw)) return raw;
+
+  const key = normalizeMatchKey(raw);
+  const en = CHINESE_TO_ENGLISH_MAP[key];
+  if (en) return `${raw} (${en})`;
+  return raw;
+}
+
+/**
+ * Extract an official English subtitle from a raw YouTube / iTunes / LRCLIB bilingual title
+ * such as "恩典之路 The Path of Grace" or "【點燃 Ignite】" or "恩典之路 (The Path of Grace)".
+ */
+function extractEnglishSubtitleFromMixedTitle(mixedTitle, chineseCore) {
+  const cleaned = String(mixedTitle || '')
+    .replace(/[\[(（【]\s*(official|lyric|lyrics|mv|music video|live|hd|4k|audio|acoustic|worship|cover|官方|歌词|歌詞|完整版|敬拜|赞美|讚美|纯享|字幕|现场|現場|stream of praise|top worship)[^\]）)】]*[\])）】]/gi, ' ')
+    .replace(/\b(official\s+(music\s+)?video|lyric\s+video|lyrics|live\s+worship|stream\s+of\s+praise|top\s+worship|mv|hd|4k)\b/gi, ' ')
+    .trim();
+
+  // Case A: English inside parentheses right after Chinese, e.g. 恩典之路 (The Path of Grace)
+  const parenMatch = cleaned.match(/[\u4e00-\u9fff]\s*[（(]([A-Za-z][A-Za-z0-9\s,'’&\-!]{1,50})[）)]/);
+  if (parenMatch) {
+    const candidate = parenMatch[1].trim();
+    if (candidate.length >= 2 && !/^(live|mv|hd|audio|cover|official|remix|instrumental|acoustic)$/i.test(candidate)) {
+      return candidate;
+    }
+  }
+
+  // Case B: Chinese followed by space + English title, e.g. "點燃 Ignite" or "恩典之路 The Path of Grace"
+  const afterZh = cleaned.match(/[\u4e00-\u9fff]\s+([A-Za-z][A-Za-z0-9\s,'’&\-!]{1,48})/);
+  if (afterZh) {
+    const candidate = afterZh[1].split(/\s*[-|｜\/]\s*/)[0].trim();
+    if (
+      candidate.length >= 2 &&
+      candidate.length <= 45 &&
+      !/^(live|mv|hd|audio|cover|official|feat|ft|with|version|ver|stream of praise)$/i.test(candidate)
+    ) {
+      return candidate;
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Online lookup for a Chinese song's official English title (iTunes Search + LRCLIB, 2.5s timeout).
+ * Always returns `中文歌名 (English Title)` if an English counterpart is found, otherwise original title.
+ */
+export async function enrichChineseTitleWithEnglish(title, artist = '', rawSourceTitle = '') {
+  const raw = String(title || '').trim();
+  if (!raw || !/[\u4e00-\u9fff]/.test(raw)) return raw;
+  // Already has English in parentheses
+  if (/[（(][^）)]*[A-Za-z]{2,}[^）)]*[）)]/.test(raw)) return raw;
+
+  // 1. Instant known official map check
+  const known = formatKnownBilingualTitle(raw);
+  if (known !== raw) return known;
+
+  // 2. Check if raw YouTube title itself already has the official English subtitle
+  if (rawSourceTitle) {
+    const fromYt = extractEnglishSubtitleFromMixedTitle(rawSourceTitle, raw);
+    if (fromYt) return `${raw} (${fromYt})`;
+  }
+
+  // 3. Online search (iTunes public API + LRCLIB) with fast 2.5s timeout
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const q = encodeURIComponent(artist ? `${raw} ${artist}` : raw);
+    const [itunesRes, lrcRes] = await Promise.allSettled([
+      fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=6`, { signal: controller.signal }),
+      fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(raw)}`, { signal: controller.signal })
+    ]);
+
+    const rawNorm = normalizeMatchKey(raw);
+    const candidates = [];
+
+    if (itunesRes.status === 'fulfilled' && itunesRes.value.ok) {
+      const data = await itunesRes.value.json();
+      if (Array.isArray(data?.results)) {
+        for (const r of data.results) {
+          if (r.trackName) candidates.push(r.trackName);
+        }
+      }
+    }
+    if (lrcRes.status === 'fulfilled' && lrcRes.value.ok) {
+      const data = await lrcRes.value.json();
+      if (Array.isArray(data)) {
+        for (const r of data.slice(0, 6)) {
+          if (r.trackName) candidates.push(r.trackName);
+        }
+      }
+    }
+
+    for (const trackName of candidates) {
+      const tNorm = normalizeMatchKey(trackName);
+      if (!tNorm.includes(rawNorm)) continue;
+      const en = extractEnglishSubtitleFromMixedTitle(trackName, raw);
+      if (en) return `${raw} (${en})`;
+    }
+  } catch {
+    // Silent timeout/network fallback
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return raw;
+}
 
 /**
  * Extract 11-char YouTube Video ID from any YouTube URL.
@@ -815,10 +1284,11 @@ export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey
   const candidates = [];
 
   if (bankMatch) {
+    const enrichedBankTitle = formatKnownBilingualTitle(bankMatch.title);
     candidates.push({
       id: 'curated-exact',
       badge: '🎸 标准敬拜和弦谱（原调准确 · 含全部段落与和弦）',
-      title: bankMatch.title,
+      title: enrichedBankTitle,
       artist: bankMatch.artist,
       originalKey: bankMatch.originalKey,
       tempo: bankMatch.tempo,
@@ -827,13 +1297,20 @@ export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey
     });
   }
 
+  const enrichedTitle = await enrichChineseTitleWithEnglish(title, artist, meta.title);
+
   onlineMatches.forEach((m, idx) => {
     const dedupChordSheet = buildChordSheetFromPlainLyrics(m.lyrics, chosenKey, true);
     const cleanPreview = stripChordsForPreview(dedupChordSheet);
+    const itemTitle = /[\u4e00-\u9fff]/.test(m.trackName || title)
+      ? (formatKnownBilingualTitle(m.trackName || title) !== (m.trackName || title)
+        ? formatKnownBilingualTitle(m.trackName || title)
+        : enrichedTitle)
+      : (m.trackName || title);
     candidates.push({
       id: `online-${idx}`,
       badge: '🌐 联网自动匹配歌词（已智能识别段落去重 + 配可转调和弦）',
-      title: m.trackName || title,
+      title: itemTitle,
       artist: m.artistName || artist,
       originalKey: chosenKey,
       tempo: '',
@@ -861,7 +1338,7 @@ export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey
     primary: {
       id: 'auto-metadata',
       badge: 'ℹ️ 已自动识别歌名与歌手',
-      title,
+      title: enrichedTitle,
       artist,
       originalKey: chosenKey,
       tempo: '',
@@ -869,7 +1346,7 @@ export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey
       content: starterTemplate
     },
     candidates: [],
-    title,
+    title: enrichedTitle,
     artist,
     youtubeTitle: meta.title,
     chordSearchUrl
