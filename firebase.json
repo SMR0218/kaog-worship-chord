@@ -1,0 +1,44 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "KAOG中文部 敬拜团和弦谱",
+        "supportEmail": "sohminruii@gmail.com",
+        "authorizedRedirectUris": [
+          "https://kaog-cn-worship.firebaseapp.com/__/auth/handler",
+          "https://kaog-cn-worship.web.app/__/auth/handler",
+          "https://smr0218.github.io/kaog-worship-chord/",
+          "http://localhost:8080"
+        ]
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "location": "asia-southeast1"
+  },
+  "hosting": {
+    "public": ".",
+    "headers": [
+      {
+        "source": "**/*.@(html|js|css|json)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, must-revalidate"
+          }
+        ]
+      }
+    ],
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "firebase-debug.log",
+      "**/.*",
+      "**/node_modules/**"
+    ]
+  }
+}
