@@ -328,10 +328,55 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
   const clean = toSimplified(String(rawLyrics || '').replace(/\r\n/g, '\n')).trim();
   if (!clean) return '';
 
-  const paragraphs = clean
+  const normLineKey = (s) =>
+    s.toLowerCase().replace(/[\s，,。\.！!？?、；;：:'"“”‘’()（）\[\]【】《》\-—~·]/g, '');
+
+  const rawParagraphs = clean
     .split(/\n\s*\n+/)
     .map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean))
     .filter((lines) => lines.length > 0);
+
+  // Deduplicate repeated paragraphs & consecutive duplicate line-blocks right on import
+  const seenParaSigs = new Set();
+  const paragraphs = [];
+  for (const rawLines of rawParagraphs) {
+    // Strip pure section header lines before comparing
+    const lyricLines = rawLines.filter(
+      (line) => !/^\[?(verse|chorus|bridge|pre-chorus|intro|outro|interlude|主歌|副歌|桥段|前奏|间奏|尾奏)\s*\d*\]?[:：]?$/i.test(line)
+    );
+    if (lyricLines.length === 0) continue;
+
+    // Collapse repeated consecutive 1..4 line blocks inside the paragraph
+    const dedupedLines = [...lyricLines];
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const keys = dedupedLines.map(normLineKey);
+      const maxB = Math.min(4, Math.floor(dedupedLines.length / 2));
+      for (let b = maxB; b >= 1; b--) {
+        for (let i = 0; i <= dedupedLines.length - b * 2; i++) {
+          let match = true;
+          for (let k = 0; k < b; k++) {
+            if (!keys[i + k] || keys[i + k] !== keys[i + b + k]) {
+              match = false;
+              break;
+            }
+          }
+          if (match) {
+            dedupedLines.splice(i + b, b);
+            changed = true;
+            break;
+          }
+        }
+        if (changed) break;
+      }
+    }
+
+    const paraSig = dedupedLines.map(normLineKey).filter(Boolean).join('\n');
+    if (paraSig && seenParaSigs.has(paraSig)) continue;
+    if (paraSig) seenParaSigs.add(paraSig);
+    paragraphs.push(dedupedLines);
+  }
 
   if (paragraphs.length === 0) return '';
 
