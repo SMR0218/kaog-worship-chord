@@ -118,14 +118,14 @@ function wrapPlainText(ctx, text, maxWidth) {
  * Tracks whether any line had to wrap (so auto-fit prefers crisp unwrapped lines when large enough).
  */
 function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
-  const chordFontSize = Math.max(16, Math.round(28 * scale));
-  const lyricFontSize = Math.max(18, Math.round((includeChords ? 34 : 40) * scale));
-  const chordHeight = Math.round(chordFontSize * 1.26);
-  const lyricHeight = Math.round(lyricFontSize * 1.32);
-  const lineGap = Math.max(8, Math.round(16 * scale));
-  const blankHeight = Math.max(10, Math.round(20 * scale));
-  const secFontSize = Math.max(15, Math.round(22 * scale));
-  const secPillH = Math.round(secFontSize * 1.65);
+  const chordFontSize = Math.max(11, Math.round(28 * scale));
+  const lyricFontSize = Math.max(12, Math.round((includeChords ? 34 : 40) * scale));
+  const chordHeight = Math.round(chordFontSize * 1.24);
+  const lyricHeight = Math.round(lyricFontSize * 1.30);
+  const lineGap = Math.max(4, Math.round(16 * scale));
+  const blankHeight = Math.max(6, Math.round(20 * scale));
+  const secFontSize = Math.max(11, Math.round(22 * scale));
+  const secPillH = Math.round(secFontSize * 1.62);
 
   const blocks = [];
   let wrappedCount = 0;
@@ -248,32 +248,42 @@ function expandVerticalSpacing(blocks, availH) {
 }
 
 /**
- * Split blocks into 2 balanced columns without leaving a section header orphaned at bottom of col 1.
+ * Split blocks into 2 optimally balanced columns (minimizing max(col1H, col2H))
+ * without leaving a section header orphaned at the bottom of column 1.
  */
-function splitIntoTwoColumns(blocks, availH) {
-  const totalH = totalBlocksHeight(blocks);
-  const targetH = Math.min(availH, totalH / 2 + 40);
-
-  let col1 = [];
-  let h1 = 0;
-  let splitIdx = blocks.length;
-
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i];
-    if (h1 + b.height > targetH && col1.length > 0) {
-      if (col1[col1.length - 1].type === 'section' && col1.length > 1) {
-        col1.pop();
-        splitIdx = i - 1;
-      } else {
-        splitIdx = i;
-      }
-      break;
-    }
-    col1.push(b);
-    h1 += b.height;
+function splitIntoTwoColumns(blocks) {
+  if (blocks.length <= 1) {
+    const h = totalBlocksHeight(blocks);
+    return { col1: blocks, col2: [], maxHeight: h };
   }
 
-  const col2 = blocks.slice(splitIdx);
+  // Prefix sums of block heights
+  const prefix = [0];
+  for (let i = 0; i < blocks.length; i++) {
+    prefix.push(prefix[i] + blocks[i].height);
+  }
+  const totalH = prefix[blocks.length];
+
+  let bestSplit = Math.floor(blocks.length / 2);
+  let bestMaxH = Infinity;
+
+  for (let i = 1; i < blocks.length; i++) {
+    // Avoid leaving a section header alone at the bottom of column 1
+    if (blocks[i - 1].type === 'section') continue;
+    const h1 = prefix[i];
+    let col2Start = i;
+    while (col2Start < blocks.length && blocks[col2Start].type === 'blank') col2Start++;
+    const h2 = totalH - prefix[col2Start];
+    const maxH = Math.max(h1, h2);
+    if (maxH < bestMaxH) {
+      bestMaxH = maxH;
+      bestSplit = i;
+    }
+  }
+
+  const col1 = blocks.slice(0, bestSplit);
+  while (col1.length > 0 && col1[col1.length - 1].type === 'blank') col1.pop();
+  const col2 = blocks.slice(bestSplit);
   while (col2.length > 0 && col2[0].type === 'blank') col2.shift();
 
   return { col1, col2, maxHeight: Math.max(totalBlocksHeight(col1), totalBlocksHeight(col2)) };
@@ -356,12 +366,7 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   ctx.fillText(churchLabel, MARGIN_X, y);
   y += 38;
 
-  // Left-Aligned Bold Song Title + Right-Side Badge
-  const titleText = song.title || '未命名歌曲';
-  ctx.fillStyle = '#0f172a';
-  ctx.font = `800 56px ${FONT_LYRIC}`;
-  ctx.fillText(titleText, MARGIN_X, y);
-
+  // Compute Right-Side Badge first so Title NEVER overlaps it!
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
   const badgeText = includeChords
     ? (capo > 0
@@ -377,6 +382,27 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   const badgeX = PAGE_W - MARGIN_X - badgeW;
   const badgeY = y + 4;
 
+  // Auto-fit Title font size so long titles NEVER collide with the right-side badge
+  const rawTitleText = song.title || '未命名歌曲';
+  const maxTitleW = Math.max(420, badgeX - MARGIN_X - 28);
+  let titleFontSize = 56;
+  ctx.font = `800 ${titleFontSize}px ${FONT_LYRIC}`;
+  while (titleFontSize > 30 && ctx.measureText(rawTitleText).width > maxTitleW) {
+    titleFontSize -= 2;
+    ctx.font = `800 ${titleFontSize}px ${FONT_LYRIC}`;
+  }
+  let titleText = rawTitleText;
+  if (ctx.measureText(titleText).width > maxTitleW) {
+    while (titleText.length > 1 && ctx.measureText(`${titleText}…`).width > maxTitleW) {
+      titleText = titleText.slice(0, -1);
+    }
+    titleText = `${titleText}…`;
+  }
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `800 ${titleFontSize}px ${FONT_LYRIC}`;
+  ctx.fillText(titleText, MARGIN_X, y + Math.round((56 - titleFontSize) / 2));
+
   drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 12);
   ctx.fillStyle = includeChords ? '#eff6ff' : '#f1f5f9';
   ctx.fill();
@@ -384,6 +410,7 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   ctx.strokeStyle = includeChords ? '#2563eb' : '#64748b';
   ctx.stroke();
 
+  ctx.font = `700 26px ${FONT_LYRIC}`;
   ctx.fillStyle = includeChords ? '#1d4ed8' : '#334155';
   ctx.fillText(badgeText, badgeX + badgePadX, badgeY + 10);
 
@@ -440,12 +467,12 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     }
   }
 
-  // Pass 3: For extraordinarily long songs, switch to balanced 2-column single-page A4
+  // Pass 3: For extraordinarily long songs, switch to optimally balanced 2-column single-page A4
   if (!chosenBlocks) {
     const colW = Math.floor((CONTENT_W - COL_GAP) / 2);
-    for (let scale = 1.00; scale >= 0.42; scale -= 0.02) {
+    for (let scale = 1.00; scale >= 0.24; scale -= 0.02) {
       const res = buildLayoutBlocks(ctx, items, includeChords, scale, colW);
-      const split = splitIntoTwoColumns(res.blocks, availH);
+      const split = splitIntoTwoColumns(res.blocks);
       if (split.maxHeight <= availH) {
         chosenMode = 'two-col';
         chosenTwoCol = { ...split, colW };
@@ -453,11 +480,17 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
       }
     }
     if (!chosenTwoCol) {
-      const res = buildLayoutBlocks(ctx, items, includeChords, 0.40, colW);
+      const res = buildLayoutBlocks(ctx, items, includeChords, 0.22, colW);
       chosenMode = 'two-col';
-      chosenTwoCol = { ...splitIntoTwoColumns(res.blocks, availH), colW };
+      chosenTwoCol = { ...splitIntoTwoColumns(res.blocks), colW };
     }
   }
+
+  // Strictly clip body area above footer watermark so body text can NEVER overlap KAOG 加影神召会
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, y - 4, PAGE_W, availH + 6);
+  ctx.clip();
 
   if (chosenMode === 'single') {
     expandVerticalSpacing(chosenBlocks, availH);
@@ -469,10 +502,11 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(divX, y);
-    ctx.lineTo(divX, y + chosenTwoCol.maxHeight);
+    ctx.lineTo(divX, Math.min(footerTop, y + chosenTwoCol.maxHeight));
     ctx.stroke();
     drawLeftAlignedBlocks(ctx, chosenTwoCol.col2, MARGIN_X + chosenTwoCol.colW + COL_GAP, y);
   }
+  ctx.restore();
 
   // --- Bottom Watermark Line: KAOG 加影神召会 ---
   const footerY = PAGE_H - 64;
