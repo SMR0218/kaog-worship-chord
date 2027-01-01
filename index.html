@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=31" />
+  <link rel="stylesheet" href="./styles.css?v=32" />
 </head>
 <body class="chord-yellow">
   <!-- Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + KAOG Logo Centerpiece + Enter Portal -->
@@ -287,6 +287,7 @@
           <input id="song-search" type="search" placeholder="搜索歌名、作者或调性..." aria-label="搜索歌曲" />
         </div>
         <div id="setlist-tools" class="setlist-tools">
+          <button type="button" id="btn-paste-setlist" class="mini-btn paste-setlist-btn" title="直接粘贴 WhatsApp 主日诗歌清单自动识别并导入对应日期歌单" hidden>📋 粘贴导入歌单</button>
           <button type="button" id="btn-setlist-sort-mode" class="mini-btn" title="切换本周歌单排序方式">↕ 流程排序</button>
           <button type="button" id="btn-bundle-pdf" class="mini-btn" title="将歌单全部歌曲打包为一份 PDF">📦 歌单打包 PDF</button>
         </div>
@@ -968,6 +969,58 @@ G        D/F#    Em        Bm
     </div>
   </div>
 
+  <!-- Smart WhatsApp Setlist Paste & Auto-Import Modal -->
+  <div id="paste-setlist-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="paste-setlist-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="paste-setlist-title">📋 智能粘贴 WhatsApp 主日诗歌导入</h2>
+        <button id="btn-close-paste-setlist" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="setlist-paste-box" class="smart-import-box">
+          <div class="smart-import-header">
+            <span class="smart-badge">✨ 粘贴 WhatsApp 诗歌列表：自动识别日期、匹配歌库、绑定 YouTube 链接与敬拜提示</span>
+          </div>
+          <textarea id="input-setlist-paste" rows="7" placeholder="直接粘贴 WhatsApp 主日诗歌清单，例如：
+*03/01 主日诗歌*
+
+*1.新酒*
+> https://youtu.be/...
+
+*4.我的生命献给祢* `CHORUS`
+> https://youtu.be/..."></textarea>
+          <div class="smart-actions" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span id="setlist-parse-status" class="roster-parse-status">粘贴后点右侧按钮，自动识别日期与全部歌曲</span>
+            <button type="button" id="btn-parse-setlist" class="btn btn-accent">⚡ 自动识别日期与歌曲</button>
+          </div>
+        </div>
+
+        <div id="setlist-import-config" class="roster-detected-meta" hidden>
+          <div class="form-row">
+            <div class="form-field" id="setlist-import-date-wrap">
+              <label for="input-setlist-import-date">📅 目标主日日期（自动识别 DD/MM 或 月/日，可微调）</label>
+              <input id="input-setlist-import-date" type="date" />
+            </div>
+            <div class="form-field">
+              <label for="select-setlist-import-mode">导入方式</label>
+              <select id="select-setlist-import-mode">
+                <option value="replace" selected>替换该日歌单（按粘贴顺序 1→N 排好）</option>
+                <option value="append">追加到该日现有歌单末尾</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="setlist-import-preview" class="setlist-import-preview" hidden></div>
+
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="btn-cancel-paste-setlist" class="btn btn-ghost">取消</button>
+          <button type="button" id="btn-confirm-import-setlist" class="btn btn-primary" disabled>✅ 确认导入该周歌单</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Clickable Chord Diagram Popover Modal (Piano Keyboard + Guitar Fretboard SVG) -->
   <div id="chord-diagram-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="chord-diagram-title">
     <div class="modal-card modal-compact">
@@ -985,6 +1038,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=30"></script>
+  <script type="module" src="./js/app.js?v=32"></script>
 </body>
 </html>
