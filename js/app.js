@@ -17,6 +17,10 @@ import {
   matchLeaderUsersFromDirectory
 } from './roster_parser.js?v=30';
 import {
+  parseWhatsAppSetlist,
+  matchParsedSetlistToSongs
+} from './setlist_parser.js?v=32';
+import {
   KEY_BUTTONS,
   getKeyIndex,
   getSemitoneDiff,
@@ -197,6 +201,7 @@ const state = {
   legacyLeaderNames: [],
   legacyLeaderUids: [],
   jumpLeaderTargetDate: '',
+  pasteSetlistParsed: null,
   songPrefs: {},
 
   // Serving Role & Adaptive Stage View
@@ -429,6 +434,7 @@ const el = {
   searchWrap: document.getElementById('search-wrap'),
   songSearch: document.getElementById('song-search'),
   setlistTools: document.getElementById('setlist-tools'),
+  btnPasteSetlist: document.getElementById('btn-paste-setlist'),
   btnSetlistSortMode: document.getElementById('btn-setlist-sort-mode'),
   btnBundlePdf: document.getElementById('btn-bundle-pdf'),
   btnNewSong: document.getElementById('btn-new-song'),
@@ -682,6 +688,20 @@ const el = {
   btnSaveSundayRoster: document.getElementById('btn-save-sunday-roster'),
   btnCloseSundayRoster: document.getElementById('btn-close-sunday-roster'),
   btnCancelSundayRoster: document.getElementById('btn-cancel-sunday-roster'),
+
+  pasteSetlistModal: document.getElementById('paste-setlist-modal'),
+  pasteSetlistTitle: document.getElementById('paste-setlist-title'),
+  btnClosePasteSetlist: document.getElementById('btn-close-paste-setlist'),
+  btnCancelPasteSetlist: document.getElementById('btn-cancel-paste-setlist'),
+  inputSetlistPaste: document.getElementById('input-setlist-paste'),
+  btnParseSetlist: document.getElementById('btn-parse-setlist'),
+  setlistParseStatus: document.getElementById('setlist-parse-status'),
+  setlistImportConfig: document.getElementById('setlist-import-config'),
+  setlistImportDateWrap: document.getElementById('setlist-import-date-wrap'),
+  inputSetlistImportDate: document.getElementById('input-setlist-import-date'),
+  selectSetlistImportMode: document.getElementById('select-setlist-import-mode'),
+  setlistImportPreview: document.getElementById('setlist-import-preview'),
+  btnConfirmImportSetlist: document.getElementById('btn-confirm-import-setlist'),
 
   chordDiagramModal: document.getElementById('chord-diagram-modal'),
   chordDiagramTitle: document.getElementById('chord-diagram-title'),
@@ -1254,6 +1274,117 @@ function openSundayRosterModal() {
 
 function closeSundayRosterModal() {
   el.sundayRosterModal.hidden = true;
+}
+
+// --- Smart WhatsApp Setlist Paste & Auto-Import Modal ---
+function openPasteSetlistModal() {
+  if (!requireSetlistManagePermission()) return;
+  const isJoint = state.mode === 'joint';
+  if (isJoint && !getActiveJointEvent()) {
+    showToast('请先新建一场联合敬拜活动');
+    openJointEventModal(null);
+    return;
+  }
+  state.pasteSetlistParsed = null;
+  el.pasteSetlistTitle.textContent = isJoint
+    ? '📋 智能粘贴导入联合敬拜歌单'
+    : (state.ui.lang === 'en' ? '📋 Smart Paste WhatsApp Setlist' : '📋 智能粘贴 WhatsApp 主日诗歌导入');
+  el.inputSetlistPaste.value = '';
+  el.setlistParseStatus.textContent = '粘贴后点右侧按钮，自动识别日期与全部歌曲';
+  el.setlistParseStatus.classList.remove('ok');
+  el.setlistImportConfig.hidden = true;
+  el.setlistImportDateWrap.hidden = isJoint;
+  el.inputSetlistImportDate.value = state.selectedSundayDate;
+  el.inputSetlistImportDate.disabled = !canEditSongs();
+  el.selectSetlistImportMode.value = 'replace';
+  el.setlistImportPreview.innerHTML = '';
+  el.setlistImportPreview.hidden = true;
+  el.btnConfirmImportSetlist.disabled = true;
+  el.btnConfirmImportSetlist.textContent = '✅ 确认导入该周歌单';
+  el.pasteSetlistModal.hidden = false;
+  el.inputSetlistPaste.focus();
+}
+
+function closePasteSetlistModal() {
+  el.pasteSetlistModal.hidden = true;
+}
+
+function updatePasteSetlistConfirmButton() {
+  const rows = [...el.setlistImportPreview.querySelectorAll('.setlist-preview-row')];
+  let validCount = 0;
+  for (const row of rows) {
+    const sel = row.querySelector('.setlist-preview-select');
+    if (sel && sel.value && sel.value !== '__SKIP__') validCount++;
+  }
+  el.btnConfirmImportSetlist.disabled = validCount === 0;
+  if (state.mode === 'joint') {
+    const evt = getActiveJointEvent();
+    el.btnConfirmImportSetlist.textContent = `✅ 确认导入 ${validCount} 首歌至「${evt?.title || '当前活动'}」`;
+  } else {
+    const dateVal = el.inputSetlistImportDate.value || state.selectedSundayDate;
+    el.btnConfirmImportSetlist.textContent = `✅ 确认导入 ${validCount} 首歌至 ${formatDmyDate(dateVal)} 主日歌单`;
+  }
+}
+
+function renderPasteSetlistPreview(matchedRows) {
+  const canCreateNew = canEditSongs();
+  el.setlistImportPreview.innerHTML = '';
+  el.setlistImportPreview.hidden = matchedRows.length === 0;
+
+  matchedRows.forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.className = `setlist-preview-row${item.matchedSong ? '' : ' unmatched'}`;
+    row.dataset.rowIdx = String(idx);
+
+    const ytBadge = item.youtubeUrl ? '<span class="section-tag" style="background:rgba(239,68,68,0.16);color:#fca5a5;">▶ YouTube</span>' : '';
+    const keyBadge = item.keyOverride ? `<span class="key-pill">${escapeHtml(item.keyOverride)}</span>` : '';
+    const statusBadge = item.matchedSong
+      ? '<span class="section-tag" style="background:rgba(52,211,153,0.16);color:#34d399;">✓ 已匹配歌库</span>'
+      : '<span class="section-tag" style="background:rgba(251,191,36,0.18);color:#fbbf24;">🆕 歌库暂无</span>';
+
+    row.innerHTML = `
+      <div class="setlist-preview-top">
+        <span class="setlist-preview-title">${idx + 1}. ${escapeHtml(item.rawTitle)}</span>
+        <div class="setlist-preview-badges">${statusBadge}${keyBadge}${ytBadge}</div>
+      </div>
+      <select class="setlist-preview-select" aria-label="选择匹配歌曲"></select>
+      <div class="setlist-preview-cue-row">
+        <span>🎬 提示：</span>
+        <input type="text" class="setlist-preview-cue-input" maxlength="200" placeholder="选填（如 CHORUS / 圣餐歌）" value="${escapeHtml(item.cueNote || '')}" />
+      </div>
+    `;
+
+    const sel = row.querySelector('.setlist-preview-select');
+    if (item.candidates && item.candidates.length > 0) {
+      item.candidates.forEach((cand, cIdx) => {
+        const opt = document.createElement('option');
+        opt.value = cand.id;
+        opt.textContent = `${cIdx === 0 && item.matchedSong ? '✅ ' : ''}${getDisplaySongTitle(cand)} (${cand.originalKey}${cand.artist ? ' · ' + cand.artist : ''})`;
+        if (item.matchedSong && cand.id === item.matchedSong.id) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+    if (item.youtubeUrl && canCreateNew) {
+      const ytOpt = document.createElement('option');
+      ytOpt.value = '__YT_AUTO_IMPORT__';
+      ytOpt.textContent = `✨ 自动通过 YouTube 联网识别并新增《${item.rawTitle}》`;
+      if (!item.matchedSong) ytOpt.selected = true;
+      sel.appendChild(ytOpt);
+    }
+    const skipOpt = document.createElement('option');
+    skipOpt.value = '__SKIP__';
+    skipOpt.textContent = '— 跳过此首（不加入歌单）—';
+    if (!item.matchedSong && !(item.youtubeUrl && canCreateNew)) skipOpt.selected = true;
+    sel.appendChild(skipOpt);
+
+    sel.addEventListener('change', () => {
+      row.classList.toggle('unmatched', sel.value === '__SKIP__');
+      updatePasteSetlistConfirmButton();
+    });
+    el.setlistImportPreview.appendChild(row);
+  });
+
+  updatePasteSetlistConfirmButton();
 }
 
 function openChordDiagramModal(chordStr, { isBassMode = false, capo = 0 } = {}) {
@@ -2763,6 +2894,8 @@ function renderUserRoleUi() {
   el.btnOpenAdminSidebar.hidden = !showAdmin;
   el.btnResetDefaults.hidden = !(state.isAdmin && state.mode === 'normal' && state.activeSection === 'Chinese');
   el.btnBroadcastKey.hidden = !canManageSet;
+  el.btnPasteSetlist.hidden = !canManageSet;
+  el.btnPasteSetlist.textContent = state.ui.lang === 'en' ? '📋 Paste WhatsApp Setlist' : '📋 粘贴导入歌单';
 
   if (!canEdit && isDesignatedCurrentSetlistLeader()) {
     el.userRoleBadge.textContent = state.ui.lang === 'en' ? '🎙 Sunday Worship Leader' : '🎙 本主日领诗（可排歌定调）';
@@ -4996,6 +5129,184 @@ function bindEvents() {
     }
   });
 
+  // Smart WhatsApp Setlist Paste & Auto-Import Modal Events
+  el.btnPasteSetlist.addEventListener('click', openPasteSetlistModal);
+  el.btnClosePasteSetlist.addEventListener('click', closePasteSetlistModal);
+  el.btnCancelPasteSetlist.addEventListener('click', closePasteSetlistModal);
+  el.pasteSetlistModal.addEventListener('click', (e) => {
+    if (e.target === el.pasteSetlistModal) closePasteSetlistModal();
+  });
+  el.inputSetlistImportDate.addEventListener('change', updatePasteSetlistConfirmButton);
+
+  el.btnParseSetlist.addEventListener('click', () => {
+    const raw = el.inputSetlistPaste.value.trim();
+    if (!raw) {
+      showToast('请先粘贴 WhatsApp 主日诗歌清单');
+      el.inputSetlistPaste.focus();
+      return;
+    }
+    const parsed = parseWhatsAppSetlist(raw);
+    if (parsed.items.length === 0) {
+      el.setlistParseStatus.textContent = '⚠️ 未识别到歌曲条目，请确认每首歌占一行（例如 *1.新酒*）';
+      el.setlistParseStatus.classList.remove('ok');
+      el.setlistImportPreview.hidden = true;
+      el.btnConfirmImportSetlist.disabled = true;
+      return;
+    }
+
+    const matchedRows = matchParsedSetlistToSongs(parsed.items, getVisibleSongs());
+    state.pasteSetlistParsed = { ...parsed, rows: matchedRows };
+
+    el.setlistImportConfig.hidden = false;
+    if (state.mode === 'normal' && parsed.dateIso) {
+      if (canEditSongs() || parsed.dateIso === state.selectedSundayDate) {
+        el.inputSetlistImportDate.value = parsed.dateIso;
+      }
+    }
+
+    renderPasteSetlistPreview(matchedRows);
+
+    const matchedCount = matchedRows.filter((r) => r.matchedSong).length;
+    const ytCount = matchedRows.filter((r) => r.youtubeUrl).length;
+    const cueCount = matchedRows.filter((r) => r.cueNote).length;
+    const dateTag = parsed.dateIso ? `日期 ${formatDmyDate(parsed.dateIso)} · ` : '';
+    el.setlistParseStatus.textContent = `✅ 已识别：${dateTag}共 ${matchedRows.length} 首歌（已匹配歌库 ${matchedCount} 首 · YouTube ${ytCount} 条 · 提示 ${cueCount} 条）`;
+    el.setlistParseStatus.classList.add('ok');
+  });
+
+  el.btnConfirmImportSetlist.addEventListener('click', async () => {
+    if (!requireSetlistManagePermission()) return;
+    if (!state.pasteSetlistParsed || !state.pasteSetlistParsed.rows) return;
+
+    const domRows = [...el.setlistImportPreview.querySelectorAll('.setlist-preview-row')];
+    const mode = el.selectSetlistImportMode.value === 'append' ? 'append' : 'replace';
+    const isJoint = state.mode === 'joint';
+    const targetDate = (!isJoint && canEditSongs() && /^\d{4}-\d{2}-\d{2}$/.test(el.inputSetlistImportDate.value))
+      ? el.inputSetlistImportDate.value
+      : state.selectedSundayDate;
+
+    el.btnConfirmImportSetlist.disabled = true;
+    el.btnConfirmImportSetlist.textContent = '正在导入歌单...';
+
+    try {
+      const importedIds = [];
+      const importedCues = {};
+      const importedYts = {};
+      const importedKeys = {};
+      let autoCreatedCount = 0;
+
+      for (const domRow of domRows) {
+        const idx = parseInt(domRow.dataset.rowIdx, 10);
+        const item = state.pasteSetlistParsed.rows[idx];
+        const sel = domRow.querySelector('.setlist-preview-select');
+        const cueInput = domRow.querySelector('.setlist-preview-cue-input');
+        if (!item || !sel || !sel.value || sel.value === '__SKIP__') continue;
+
+        let songId = sel.value;
+        if (songId === '__YT_AUTO_IMPORT__' && item.youtubeUrl && canEditSongs()) {
+          el.btnConfirmImportSetlist.textContent = `正在联网识别新歌《${item.rawTitle}》...`;
+          const ytRes = await lookupYouTubeSongWithVerification(item.youtubeUrl, item.keyOverride || 'G');
+          const primary = ytRes?.primary;
+          const newId = `song-${Date.now()}-${idx}`;
+          const newTitle = await enrichChineseTitleWithEnglish(primary?.title || item.rawTitle, primary?.artist || '');
+          const editorLabel = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
+          await saveSongToCloud(
+            {
+              id: newId,
+              title: newTitle,
+              artist: primary?.artist || '',
+              originalKey: primary?.originalKey || item.keyOverride || 'G',
+              tempo: primary?.tempo || '',
+              section: isJoint ? 'Joint' : state.activeSection,
+              content: primary?.content || `[Verse]\n[${item.keyOverride || 'G'}]${item.rawTitle}`
+            },
+            editorLabel
+          );
+          songId = newId;
+          autoCreatedCount++;
+        }
+
+        if (!importedIds.includes(songId)) {
+          importedIds.push(songId);
+        }
+        const cueVal = (cueInput?.value || '').trim();
+        if (cueVal) importedCues[songId] = cueVal;
+        const safeYt = sanitizeSafeHttpUrl(item.youtubeUrl || '');
+        if (safeYt) importedYts[songId] = safeYt;
+        if (item.keyOverride) importedKeys[songId] = item.keyOverride;
+      }
+
+      if (importedIds.length === 0) {
+        showToast('没有可导入的歌曲');
+        updatePasteSetlistConfirmButton();
+        return;
+      }
+
+      if (isJoint) {
+        const evt = getActiveJointEvent();
+        if (!evt) return;
+        const finalIds = mode === 'append'
+          ? [...(evt.songIds || []), ...importedIds.filter((id) => !(evt.songIds || []).includes(id))]
+          : importedIds;
+        const finalCues = { ...(evt.cueNotes || {}), ...importedCues };
+        const finalYts = { ...(evt.youtubeLinks || {}), ...importedYts };
+        const finalKeys = { ...(evt.eventKeys || {}), ...importedKeys };
+        await saveJointEventToCloud(
+          { ...evt, songIds: finalIds, cueNotes: finalCues, youtubeLinks: finalYts, eventKeys: finalKeys },
+          state.user.email,
+          { isDesignatedLeaderOnly: !canEditSongs() }
+        );
+        state.ui.activeTab = 'setlist';
+        state.ui.currentSongId = finalIds[0] || state.ui.currentSongId;
+        closePasteSetlistModal();
+        renderAll();
+        showToast(`✅ 已导入 ${importedIds.length} 首歌至联合活动「${evt.title}」！`);
+      } else {
+        const secMap = state.sundaySetlistsBySection[state.activeSection] || {};
+        const existing = secMap[targetDate] || (targetDate === state.selectedSundayDate ? getActiveNormalSetlistConfig() : null);
+        const prevIds = existing?.songIds || [];
+        const finalIds = mode === 'append'
+          ? [...prevIds, ...importedIds.filter((id) => !prevIds.includes(id))]
+          : importedIds;
+        const finalCues = { ...(existing?.cueNotes || {}), ...importedCues };
+        const finalYts = { ...(existing?.youtubeLinks || {}), ...importedYts };
+        const finalKeys = { ...(existing?.setlistKeys || {}), ...importedKeys };
+
+        await saveCurrentNormalSetlist(
+          {
+            songIds: finalIds,
+            setlistKeys: finalKeys,
+            sortMode: 'custom',
+            cueNotes: finalCues,
+            youtubeLinks: finalYts
+          },
+          targetDate
+        );
+
+        state.selectedSundayDate = targetDate;
+        state.ui.activeTab = 'setlist';
+        state.ui.currentSongId = finalIds[0] || state.ui.currentSongId;
+        saveUiPrefs();
+        closePasteSetlistModal();
+        renderAll();
+
+        const dmy = formatDmyDate(targetDate);
+        const ytCnt = Object.keys(importedYts).length;
+        const cueCnt = Object.keys(importedCues).length;
+        const extras = [
+          ytCnt ? `${ytCnt} 条原曲链接` : '',
+          cueCnt ? `${cueCnt} 条敬拜提示` : '',
+          autoCreatedCount ? `新增 ${autoCreatedCount} 首新歌` : ''
+        ].filter(Boolean).join(' · ');
+        showToast(`✅ 已导入 ${importedIds.length} 首歌至 ${dmy} 主日歌单${extras ? `（${extras}）` : ''}！`);
+      }
+    } catch (err) {
+      console.error('Paste setlist import failed:', err);
+      showToast('导入歌单失败，请检查权限或重试');
+      updatePasteSetlistConfirmButton();
+    }
+  });
+
   // Setlist Sort Mode Toggle (Normal Mode only)
   el.btnSetlistSortMode.addEventListener('click', async () => {
     if (state.mode === 'joint') return;
@@ -5567,6 +5878,7 @@ function bindEvents() {
 
     if (e.key === 'Escape') {
       if (!el.chordDiagramModal.hidden) closeChordDiagramModal();
+      else if (!el.pasteSetlistModal.hidden) closePasteSetlistModal();
       else if (!el.servingRoleModal.hidden) closeServingRoleModal();
       else if (!el.sundayRosterModal.hidden) closeSundayRosterModal();
       else if (!el.jointRestoreModal.hidden) el.jointRestoreModal.hidden = true;
@@ -5609,25 +5921,27 @@ async function init() {
     !el.btnWelcomeEnter ||
     !el.riCoversLayer ||
     !el.btnParseRoster ||
+    !el.pasteSetlistModal ||
+    !el.btnPasteSetlist ||
     !el.leaderDutyBanner ||
     !el.servingRoleModal ||
     !el.sundayRosterModal ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v30') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v30', '1');
+      if (sessionStorage.getItem('wc_html_heal_v32') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v32', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=30`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=32`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v30'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v32'); } catch {}
   }
 
   capturePendingUrlParams();
