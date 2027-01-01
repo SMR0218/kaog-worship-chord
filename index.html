@@ -25,16 +25,17 @@
     </div>
   </div>
 
-  <!-- Mandatory Google Login / Sign Up Gate -->
+  <!-- Mandatory Google Login / Sign Up Gate (Bilingual: Chinese Primary + English) -->
   <div id="auth-gate" class="auth-gate" hidden>
     <div class="auth-card">
       <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo" />
       <h1 class="auth-title">KAOG中文部</h1>
-      <div class="auth-sub">敬拜团和弦谱 · 一键转调 · 单页 PDF</div>
+      <div class="auth-sub">敬拜团和弦谱 · Worship Chord Sheets</div>
       <p class="auth-desc">
         请使用您的 <strong>Google 账号</strong> 登录或注册后使用。<br/>
-        登录后即可看谱、转调、选 Capo 与下载单页 PDF；<br/>
-        如需新增或编辑歌曲，请向管理员提交审批。
+        <span class="bilingual-en">Please sign in with your Google account to continue.</span><br/>
+        登录后即可看谱、一键转调、选 Capo 与下载单页 PDF；<br/>
+        如需编辑歌曲，可向管理员申请审批。
       </p>
       <button type="button" id="btn-google-login" class="btn-google">
         <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -43,9 +44,79 @@
           <path fill="#FBBC05" d="M5.25 14.27A7.2 7.2 0 0 1 4.87 12c0-.79.14-1.56.38-2.27V6.64H1.25a12 12 0 0 0 0 10.72l4-3.09z"/>
           <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.25 6.64l4 3.09C6.2 6.88 8.86 4.76 12 4.76z"/>
         </svg>
-        <span>使用 Google 账号登录 / 注册</span>
+        <span>使用 Google 账号登录 / Sign in with Google</span>
       </button>
       <div id="auth-error" class="auth-error" hidden></div>
+      <div class="auth-watermark">KAOG 加影神召会 · Kajang Assembly of God</div>
+    </div>
+  </div>
+
+  <!-- Mandatory Bilingual Profile Onboarding Gate (Name + Section) -->
+  <div id="profile-gate" class="auth-gate" hidden>
+    <div class="auth-card profile-card">
+      <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo auth-logo-sm" />
+      <h1 class="auth-title">完善个人资料</h1>
+      <div class="auth-sub">Complete Your Profile · 填完后即可进入歌库</div>
+
+      <form id="profile-form" class="profile-form">
+        <div class="form-field">
+          <label for="input-profile-name">名字（Name）*</label>
+          <input id="input-profile-name" type="text" required maxlength="100" placeholder="请输入您的名字 / Enter your name" />
+        </div>
+
+        <div class="form-field">
+          <label>部门（Section）*</label>
+          <div class="section-choices" role="radiogroup" aria-label="部门 Section">
+            <label class="section-choice">
+              <input type="radio" name="profileSection" value="Chinese" required />
+              <span>中文部 <em>Chinese</em></span>
+            </label>
+            <label class="section-choice">
+              <input type="radio" name="profileSection" value="English" required />
+              <span>英文部 <em>English</em></span>
+            </label>
+            <label class="section-choice">
+              <input type="radio" name="profileSection" value="Tamil" required />
+              <span>淡米尔部 <em>Tamil</em></span>
+            </label>
+            <label class="section-choice">
+              <input type="radio" name="profileSection" value="Others" required />
+              <span>其他 <em>Others</em></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="other-section-wrap" class="form-field" hidden>
+          <label for="input-other-section">请填写来自哪一个教会 / 部门（Please specify where you are from）*</label>
+          <input id="input-other-section" type="text" maxlength="100" placeholder="例如：XX 教会 / 青年团契 / Guest" />
+        </div>
+
+        <div id="profile-error" class="auth-error" hidden></div>
+
+        <button type="submit" id="btn-save-profile" class="btn btn-primary btn-full btn-lg">
+          完成并进入歌库 / Save & Continue
+        </button>
+        <button type="button" id="btn-profile-logout" class="btn-link" style="margin-top:4px;">
+          切换 Google 账号 / Switch Account
+        </button>
+      </form>
+      <div class="auth-watermark">KAOG 加影神召会</div>
+    </div>
+  </div>
+
+  <!-- Kicked / Blocked Spam Account Gate -->
+  <div id="kicked-gate" class="auth-gate" hidden>
+    <div class="auth-card">
+      <div style="font-size:48px;margin-bottom:10px;">🚫</div>
+      <h1 class="auth-title">账号已被停用</h1>
+      <div class="auth-sub">Account Removed by Administrator</div>
+      <p class="auth-desc">
+        您的账号已被管理员移出 <strong>KAOG中文部和弦谱</strong>，目前无法访问歌库。<br/>
+        <span class="bilingual-en">Your account has been removed by the admin. Please contact the church worship leader if this is a mistake.</span>
+      </p>
+      <button type="button" id="btn-kicked-logout" class="btn btn-danger btn-full btn-lg">
+        退出登录 / Sign Out
+      </button>
       <div class="auth-watermark">KAOG 加影神召会</div>
     </div>
   </div>
@@ -197,6 +268,18 @@
       <form id="song-form" class="modal-body">
         <input type="hidden" id="edit-song-id" />
 
+        <!-- YouTube Link Smart Auto-Import Box -->
+        <div class="youtube-import-box">
+          <div class="smart-import-header">
+            <span class="yt-badge">🎬 粘贴 YouTube 链接一键智能识曲 &amp; 联网找歌词和弦</span>
+          </div>
+          <div class="yt-input-row">
+            <input id="input-youtube-url" type="url" placeholder="粘贴 YouTube 链接（支持 youtube.com / youtu.be）..." />
+            <button type="button" id="btn-youtube-import" class="btn btn-primary">✨ 一键识别导入</button>
+          </div>
+          <div id="youtube-import-status" class="yt-status" hidden></div>
+        </div>
+
         <div class="form-row">
           <div class="form-field">
             <label for="input-title">歌名 *</label>
@@ -329,21 +412,55 @@ C        G/B     Am7       D
     </div>
   </div>
 
-  <!-- Admin Approval Panel Modal (sohminruii@gmail.com only) -->
+  <!-- Admin Center Modal (sohminruii@gmail.com only): Approvals, Members + Kick, PDF Logs -->
   <div id="admin-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="admin-modal-title">
-    <div class="modal-card">
+    <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h2 id="admin-modal-title">🛡 管理员审批中心（KAOG中文部）</h2>
+        <h2 id="admin-modal-title">🛡 管理员后台（KAOG中文部）</h2>
         <button id="btn-close-admin-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
       </div>
+
+      <div class="admin-tabs" role="tablist">
+        <button type="button" id="admin-tab-approvals" class="tab-btn active" role="tab">
+          🛡 权限审批 <span id="admin-tab-pending-count" class="badge-count">0</span>
+        </button>
+        <button type="button" id="admin-tab-users" class="tab-btn" role="tab">
+          👥 成员列表 <span id="admin-tab-users-count" class="badge-count">0</span>
+        </button>
+        <button type="button" id="admin-tab-pdfs" class="tab-btn" role="tab">
+          📄 PDF记录 <span id="admin-tab-pdfs-count" class="badge-count">0</span>
+        </button>
+      </div>
+
       <div class="modal-body">
-        <div class="admin-section">
-          <h3 class="admin-sec-title">待审批申请（Pending）</h3>
-          <div id="admin-pending-list" class="admin-list"></div>
+        <!-- Tab 1: Edit Permission Approvals -->
+        <div id="admin-panel-approvals" class="admin-panel">
+          <div class="admin-section">
+            <h3 class="admin-sec-title">待审批申请（Pending）</h3>
+            <div id="admin-pending-list" class="admin-list"></div>
+          </div>
+          <div class="admin-section" style="margin-top:14px;">
+            <h3 class="admin-sec-title">已获批编辑同工（Approved Editors）</h3>
+            <div id="admin-editors-list" class="admin-list"></div>
+          </div>
         </div>
-        <div class="admin-section">
-          <h3 class="admin-sec-title">已获批编辑同工（Approved Editors）</h3>
-          <div id="admin-editors-list" class="admin-list"></div>
+
+        <!-- Tab 2: Unique Member Directory + Visit Counts + Search + Kick -->
+        <div id="admin-panel-users" class="admin-panel" hidden>
+          <div class="admin-toolbar">
+            <input id="admin-user-search" type="search" class="admin-search-input" placeholder="🔍 搜索名字 / 邮箱 / 部门（Search by name, email, section）..." />
+            <div id="admin-users-summary" class="admin-summary"></div>
+          </div>
+          <div id="admin-users-list" class="admin-list"></div>
+        </div>
+
+        <!-- Tab 3: PDF Download Audit Log -->
+        <div id="admin-panel-pdfs" class="admin-panel" hidden>
+          <div class="admin-toolbar">
+            <input id="admin-pdf-search" type="search" class="admin-search-input" placeholder="🔍 搜索下载者名字或歌名（Search user or song）..." />
+            <div id="admin-pdfs-summary" class="admin-summary"></div>
+          </div>
+          <div id="admin-pdfs-list" class="admin-list"></div>
         </div>
       </div>
     </div>
