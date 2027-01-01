@@ -745,6 +745,64 @@ body.stage-focus .transpose-bar {
   overflow: hidden;
 }
 
+.modal-card.modal-compact {
+  max-width: 460px;
+}
+
+.pdf-modal-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pdf-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdf-option-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s, border-color 0.15s, transform 0.08s;
+}
+
+.pdf-option-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.pdf-option-card:active {
+  transform: scale(0.985);
+}
+
+.pdf-opt-icon {
+  font-size: 26px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.pdf-opt-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+.pdf-opt-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .modal-header {
   display: flex;
   align-items: center;
