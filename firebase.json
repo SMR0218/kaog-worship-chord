@@ -46,6 +46,8 @@
       "firestore.rules",
       "firestore.indexes.json",
       "firebase-debug.log",
+      "*.zip",
+      "**/*.zip",
       "**/.*",
       "**/node_modules/**"
     ]
