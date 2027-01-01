@@ -1,22 +1,22 @@
-const CACHE_NAME = 'worship-chord-v18';
+const CACHE_NAME = 'worship-chord-v19';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=19',
   './manifest.json',
   './icon.svg',
   './icon-180.png',
   './icon-192.png',
   './icon-512.png',
-  './js/app.js',
-  './js/i18n.js',
-  './js/firebase.js',
+  './js/app.js?v=19',
+  './js/i18n.js?v=19',
+  './js/firebase.js?v=19',
   './js/youtube.js',
-  './js/pdf.js',
+  './js/pdf.js?v=19',
   './js/sort.js',
   './js/transpose.js',
   './js/parser.js',
-  './js/songs.js'
+  './js/songs.js?v=19'
 ];
 
 self.addEventListener('install', (event) => {
