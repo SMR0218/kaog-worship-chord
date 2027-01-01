@@ -12,9 +12,32 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=23" />
+  <link rel="stylesheet" href="./styles.css?v=28" />
 </head>
 <body class="chord-yellow">
+  <!-- Cinematic 3D Zoom-Through Login Welcome Overlay (Monochrome Luxury) -->
+  <div id="login-welcome-overlay" class="login-welcome-overlay" hidden aria-live="polite">
+    <div class="login-welcome-ambient"></div>
+    <div class="login-welcome-scene">
+      <div class="welcome-3d-emblem">
+        <div class="emblem-ring emblem-ring-back"></div>
+        <div class="emblem-plate-mid"></div>
+        <div class="emblem-logo-frame">
+          <img src="./logo.png?v=23" alt="KAOG" class="welcome-3d-logo" />
+          <div class="emblem-sheen"></div>
+        </div>
+        <div class="emblem-ring emblem-ring-front"></div>
+      </div>
+      <div class="welcome-text-block">
+        <div id="welcome-eyebrow" class="welcome-eyebrow">欢迎回到</div>
+        <div id="welcome-title" class="welcome-title">KAOG 敬拜团</div>
+        <div class="welcome-hairline"></div>
+        <div id="welcome-member" class="welcome-member"></div>
+        <div id="welcome-sub" class="welcome-sub">以心灵和诚实敬拜</div>
+      </div>
+    </div>
+  </div>
+
   <!-- Minimalist Joint Worship Logo Intro Animation Overlay -->
   <div id="joint-intro-overlay" class="joint-intro-overlay" hidden aria-live="polite">
     <div class="joint-intro-stage">
@@ -177,15 +200,20 @@
         </button>
       </div>
 
-      <!-- Normal Sunday Calendar & QR Share Bar (ONLY visible in Normal Mode!) -->
+      <!-- Normal Sunday Calendar, Roster & QR Share Bar (ONLY visible in Normal Mode!) -->
       <div id="normal-calendar-bar" class="normal-calendar-bar normal-only">
         <button type="button" id="btn-open-normal-calendar" class="calendar-trigger-btn" title="选择主日日期提前排歌">
           <span>📅</span>
           <span id="normal-date-label">本周主日</span>
         </button>
-        <button type="button" id="btn-share-normal-qr" class="mini-btn qr-mini-btn" title="生成本主日歌单二维码供乐手伴唱扫码">
-          📱 二维码
-        </button>
+        <div class="normal-bar-actions">
+          <button type="button" id="btn-open-sunday-roster" class="mini-btn roster-mini-btn" title="设定或查看本主日服侍岗位表">
+            📋 服侍表
+          </button>
+          <button type="button" id="btn-share-normal-qr" class="mini-btn qr-mini-btn" title="生成本主日歌单二维码供乐手伴唱扫码">
+            📱 二维码
+          </button>
+        </div>
       </div>
 
       <!-- Joint Worship Event Selector & Calendar (ONLY visible inside Joint Worship Mode!) -->
@@ -270,16 +298,32 @@
           <div class="song-heading">
             <div class="song-title-row">
               <h1 id="song-title" class="song-title">请选择歌曲</h1>
-              <button type="button" id="btn-bpm-flash" class="bpm-pill" title="点击开启静默视觉节拍提示灯" hidden>
-                <span class="bpm-dot"></span>
-                <span id="bpm-text">72 BPM</span>
-              </button>
+              <div class="metronome-cluster">
+                <button type="button" id="btn-bpm-flash" class="bpm-pill" title="点击开启静默视觉节拍提示灯" hidden>
+                  <span class="bpm-dot"></span>
+                  <span id="bpm-text">72 BPM</span>
+                </button>
+                <div id="metronome-strip" class="metronome-strip" hidden>
+                  <span class="metro-leds" aria-hidden="true">
+                    <span class="metro-led" data-beat="0"></span>
+                    <span class="metro-led" data-beat="1"></span>
+                    <span class="metro-led" data-beat="2"></span>
+                    <span class="metro-led" data-beat="3"></span>
+                  </span>
+                  <button type="button" id="btn-bpm-minus" class="metro-mini-btn" title="减慢 2 BPM">−</button>
+                  <button type="button" id="btn-bpm-plus" class="metro-mini-btn" title="加快 2 BPM">+</button>
+                  <button type="button" id="btn-bpm-sound" class="metro-mini-btn" title="开关排练节拍音">🔇 静音</button>
+                </div>
+              </div>
+              <span id="offline-status-badge" class="offline-badge online" title="离线缓存状态">✓ 离线就绪</span>
             </div>
             <div id="song-meta" class="song-meta"></div>
           </div>
         </div>
 
         <div class="header-controls">
+          <button id="btn-serving-role" class="btn btn-role-pill" title="选择您的服侍岗位（自动适配谱面，如 Bass 根音 / 伴唱纯歌词）">👤 选择岗位</button>
+          <button id="btn-stage-lyrics-only" class="btn btn-ghost" title="一键隐藏和弦，切换大字纯歌词舞台视图">🎤 纯歌词</button>
           <div class="control-group" title="调整字号">
             <button id="btn-font-down" class="btn btn-ghost" aria-label="缩小字体">A-</button>
             <span id="font-size-label" class="font-label">20</span>
@@ -340,19 +384,40 @@
 
       <!-- Chord Sheet Viewport -->
       <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
-        <!-- Joint Worship Exclusive Stage Cards (Roster + Cue Note + Multilingual Section Filter) -->
+        <!-- Active Serving Role Adaptive Banner (Shown when member selected a role, e.g. Bass / Vocals / Drums / Piano / Guitar) -->
+        <div id="role-mode-bar" class="role-mode-bar" hidden>
+          <span id="role-mode-text" class="role-mode-text"></span>
+          <div class="role-mode-actions">
+            <button type="button" id="btn-role-mode-action" class="mini-btn" hidden></button>
+            <button type="button" id="btn-role-mode-switch" class="mini-btn">切换岗位</button>
+          </div>
+        </div>
+
+        <!-- Normal Sunday Roster Summary (ONLY in Normal Mode when leader filled roster!) -->
+        <details id="normal-roster-details" class="normal-roster-card normal-only" hidden>
+          <summary id="normal-roster-summary">📋 本主日服侍表</summary>
+          <div id="normal-roster-chips" class="roster-chips"></div>
+        </details>
+
+        <!-- Per-Song Cue Note & YouTube Practice Track Bar (Works in BOTH Normal Sunday & Joint Event!) -->
+        <div id="song-cue-bar" class="song-cue-bar" hidden>
+          <div class="song-cue-content">
+            <strong id="song-cue-label">🎬 转场 / 敬拜提示：</strong>
+            <span id="song-cue-text"></span>
+          </div>
+          <div class="song-cue-actions">
+            <a id="link-song-yt" class="mini-btn yt-ref-pill" href="#" target="_blank" rel="noopener noreferrer" hidden>▶ 原曲练习</a>
+            <button type="button" id="btn-edit-song-yt" class="mini-btn" hidden>🎬 链接</button>
+            <button type="button" id="btn-edit-song-cue" class="mini-btn" hidden>✎ 提示</button>
+          </div>
+        </div>
+
+        <!-- Joint Worship Exclusive Stage Cards (Roster + Multilingual Section Filter) -->
         <div id="joint-stage-extras" class="joint-stage-extras joint-only" hidden>
           <details id="joint-roster-details" class="joint-roster-card" hidden>
             <summary id="joint-roster-summary">📋 同工排班表 (Service Roster)</summary>
             <pre id="joint-roster-text" class="joint-roster-text"></pre>
           </details>
-          <div id="joint-cue-bar" class="joint-cue-bar" hidden>
-            <div class="joint-cue-content">
-              <strong id="joint-cue-label">🎬 转场 / 敬拜提示：</strong>
-              <span id="joint-cue-text"></span>
-            </div>
-            <button type="button" id="btn-edit-cue" class="mini-btn" hidden>✎ 提示</button>
-          </div>
           <div id="joint-lang-filter" class="joint-lang-filter" hidden>
             <button type="button" class="mini-btn active" data-seclang="ALL">全部语言</button>
             <button type="button" class="mini-btn" data-seclang="zh">仅中文</button>
@@ -517,6 +582,18 @@ G        D/F#    Em        Bm
             <button type="button" id="btn-pdf-bundle-lyrics" class="btn btn-ghost" style="border-color:var(--border);">📦 歌单全套（纯歌词）</button>
           </div>
         </div>
+
+        <div id="projection-export-section" class="pdf-bundle-section">
+          <div id="proj-section-title" class="pdf-bundle-hint">堂会投影歌词导出（自动去和弦 · 每页 2 行）：</div>
+          <div class="pdf-bundle-row">
+            <button type="button" id="btn-proj-single-txt" class="btn btn-ghost" style="border-color:var(--border);">📽 本首 ProPresenter (.txt)</button>
+            <button type="button" id="btn-proj-single-pptx" class="btn btn-ghost" style="border-color:var(--border);">📊 本首 PowerPoint (.pptx)</button>
+          </div>
+          <div id="proj-setlist-row" class="pdf-bundle-row">
+            <button type="button" id="btn-proj-setlist-txt" class="btn btn-ghost" style="border-color:var(--border);">📽 整份歌单 ProPresenter (.txt)</button>
+            <button type="button" id="btn-proj-setlist-pptx" class="btn btn-primary">📊 整份歌单 PowerPoint (.pptx)</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -667,6 +744,18 @@ G        D/F#    Em        Bm
           </div>
         </div>
         <div class="form-field">
+          <label>本场安排的服侍岗位（伴唱/乐手扫码后将只看到已勾选的岗位）</label>
+          <div class="event-sec-checks">
+            <label><input type="checkbox" name="jointEventRoles" value="leader" checked /> 领诗</label>
+            <label><input type="checkbox" name="jointEventRoles" value="vocals" checked /> 伴唱</label>
+            <label><input type="checkbox" name="jointEventRoles" value="drums" checked /> 鼓手</label>
+            <label><input type="checkbox" name="jointEventRoles" value="piano1" checked /> Piano 1</label>
+            <label><input type="checkbox" name="jointEventRoles" value="piano2" checked /> Piano 2</label>
+            <label><input type="checkbox" name="jointEventRoles" value="guitar" checked /> 电吉他</label>
+            <label><input type="checkbox" name="jointEventRoles" value="bass" checked /> Bass</label>
+          </div>
+        </div>
+        <div class="form-field">
           <label for="input-event-roster">同工排班表（主领、司琴、吉他、贝斯、鼓手、音控、投影等）</label>
           <textarea id="input-event-roster" rows="5" maxlength="2800" placeholder="主领：&#10;司琴：&#10;电/木吉他：&#10;鼓手/贝斯：&#10;音控/投影："></textarea>
         </div>
@@ -746,6 +835,8 @@ G        D/F#    Em        Bm
       </div>
       <div class="modal-body" style="align-items:center;text-align:center;">
         <p id="event-share-desc" class="pdf-modal-desc">伴唱与乐手扫码登录 Google 后，将直接看到已排好的歌单：</p>
+        <div id="share-roles-preview" class="share-roles-preview"></div>
+        <button type="button" id="btn-share-edit-roster" class="mini-btn" hidden>📋 调整本场服侍岗位表</button>
         <img id="event-qr-img" class="event-qr-img" alt="Worship Setlist QR Code" />
         <input id="event-share-url" type="text" readonly class="admin-search-input" style="text-align:center;font-size:13px;" />
         <button type="button" id="btn-copy-event-url" class="btn btn-primary btn-full">📋 复制专属链接</button>
@@ -753,9 +844,56 @@ G        D/F#    Em        Bm
     </div>
   </div>
 
+  <!-- QR Serving Role Picker Modal (Dynamically shows ONLY active roles configured by Worship Leader!) -->
+  <div id="serving-role-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="role-modal-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="role-modal-title">选择今日服侍岗位</h2>
+        <button id="btn-close-role-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="role-modal-sub" class="pdf-modal-desc">根据领诗设定的今日服侍表，选择您的岗位后系统将自动优化谱面显示：</p>
+        <div id="role-picker-grid" class="role-picker-grid"></div>
+        <button type="button" id="btn-role-clear" class="btn btn-ghost btn-full" style="border-color:var(--border);margin-top:4px;">仅普通浏览（不限岗位）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sunday Serving Roster Configuration Modal (Worship Leader toggles active roles & names) -->
+  <div id="sunday-roster-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="sunday-roster-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="sunday-roster-title">📋 主日服侍岗位表</h2>
+        <button id="btn-close-sunday-roster" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <form id="sunday-roster-form" class="modal-body">
+        <p id="sunday-roster-hint" class="pdf-modal-desc">勾选本日有安排的服侍岗位（伴唱/乐手扫码后将只看到已勾选的岗位），并可填写服侍同工姓名：</p>
+        <div id="sunday-roster-list" class="sunday-roster-list"></div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="btn-cancel-sunday-roster" class="btn btn-ghost">取消</button>
+          <button type="submit" id="btn-save-sunday-roster" class="btn btn-primary">💾 保存本主日服侍表</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Clickable Chord Diagram Popover Modal (Piano Keyboard + Guitar Fretboard SVG) -->
+  <div id="chord-diagram-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="chord-diagram-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <div>
+          <h2 id="chord-diagram-title" style="margin:0;">B/D#</h2>
+          <div id="chord-diagram-subtitle" style="font-size:12px;color:var(--text-secondary);margin-top:2px;"></div>
+        </div>
+        <button id="btn-close-chord-diagram" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div id="chord-diagram-body" class="modal-body chord-diagram-body"></div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=27"></script>
+  <script type="module" src="./js/app.js?v=28"></script>
 </body>
 </html>
