@@ -49,20 +49,24 @@
     </div>
   </div>
 
-  <!-- Post-Login Language Choice Gate (Once chosen, app displays ONLY that language!) -->
+  <!-- Post-Login Language Choice Gate (Chinese | English | Tamil) -->
   <div id="lang-gate" class="auth-gate" hidden>
     <div class="auth-card">
-      <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo auth-logo-sm" />
+      <img src="./icon-192.png" alt="KAOG" class="auth-logo auth-logo-sm" />
       <h1 class="auth-title">选择语言 / Choose Language</h1>
       <div class="auth-sub">选择后界面将只显示您选择的语言</div>
-      <div class="lang-choice-grid">
+      <div class="lang-choice-grid lang-choice-3">
         <button type="button" id="btn-choose-zh" class="lang-choice-card">
           <div class="lang-choice-main">中文</div>
-          <div class="lang-choice-sub">简体中文界面</div>
+          <div class="lang-choice-sub">简体中文</div>
         </button>
         <button type="button" id="btn-choose-en" class="lang-choice-card">
           <div class="lang-choice-main">English</div>
-          <div class="lang-choice-sub">English Interface</div>
+          <div class="lang-choice-sub">English</div>
+        </button>
+        <button type="button" id="btn-choose-ta" class="lang-choice-card">
+          <div class="lang-choice-main">தமிழ்</div>
+          <div class="lang-choice-sub">Tamil</div>
         </button>
       </div>
       <div class="auth-watermark">KAOG 加影神召会</div>
@@ -150,11 +154,36 @@
         <div class="brand">
           <img src="./icon.svg" alt="" class="brand-icon" />
           <div>
-            <div class="brand-title">KAOG中文部</div>
-            <div id="brand-sub" class="brand-sub">敬拜团和弦谱 · WorshipChord</div>
+            <div id="brand-title" class="brand-title">KAOG中文部</div>
+            <div id="brand-sub" class="brand-sub">本部门敬拜和弦谱</div>
           </div>
         </div>
         <button id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="关闭侧边栏">✕</button>
+      </div>
+
+      <!-- Dedicated Joint Worship Entry / Exit Portal + Super Admin Section Switcher -->
+      <div class="mode-portal-bar">
+        <button type="button" id="btn-toggle-joint-mode" class="btn-joint-portal">
+          🤝 进入联合敬拜
+        </button>
+        <div id="admin-section-switcher" class="admin-sec-switch" hidden>
+          <label for="select-admin-section">部门视角:</label>
+          <select id="select-admin-section">
+            <option value="Chinese">中文部 (Chinese)</option>
+            <option value="English">英文部 (English)</option>
+            <option value="Tamil">淡米尔部 (Tamil)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Joint Worship Event Selector (ONLY visible inside Joint Worship Mode!) -->
+      <div id="joint-event-controls" class="joint-event-controls" hidden>
+        <select id="joint-event-select" class="joint-event-select" aria-label="选择联合敬拜活动"></select>
+        <div class="joint-event-btns">
+          <button type="button" id="btn-new-joint-event" class="mini-btn" hidden>+ 新建活动</button>
+          <button type="button" id="btn-edit-joint-event" class="mini-btn" hidden>⚙️ 活动/排班</button>
+          <button type="button" id="btn-share-joint-event" class="mini-btn">📱 二维码</button>
+        </div>
       </div>
 
       <div class="sidebar-tabs" role="tablist">
@@ -167,12 +196,19 @@
       </div>
 
       <div class="sidebar-actions">
+        <!-- Cross-Department Song Filter (ONLY visible in Joint Worship -> All Sections Library!) -->
+        <div id="joint-dept-filter" class="joint-dept-filter" hidden>
+          <button type="button" class="dept-pill active" data-dept="ALL" id="dept-pill-all">全部部门</button>
+          <button type="button" class="dept-pill" data-dept="Chinese" id="dept-pill-zh">中文部</button>
+          <button type="button" class="dept-pill" data-dept="English" id="dept-pill-en">英文部</button>
+          <button type="button" class="dept-pill" data-dept="Tamil" id="dept-pill-ta">淡米尔部</button>
+        </div>
         <div class="search-wrap" id="search-wrap">
           <input id="song-search" type="search" placeholder="搜索歌名、作者或调性..." aria-label="搜索歌曲" />
         </div>
         <div id="setlist-tools" class="setlist-tools">
           <button type="button" id="btn-setlist-sort-mode" class="mini-btn" title="切换本周歌单排序方式">↕ 流程排序</button>
-          <button type="button" id="btn-bundle-pdf" class="mini-btn" title="将本周歌单全部歌曲打包为一份 PDF">📦 歌单打包 PDF</button>
+          <button type="button" id="btn-bundle-pdf" class="mini-btn" title="将歌单全部歌曲打包为一份 PDF">📦 歌单打包 PDF</button>
         </div>
         <button id="btn-new-song" class="btn btn-primary btn-full">+ 新增歌曲 / YouTube导入</button>
       </div>
@@ -203,6 +239,15 @@
 
     <!-- Main Stage Area -->
     <main class="stage-main">
+      <!-- Dedicated Joint Worship Banner (ONLY visible inside Joint Worship Mode!) -->
+      <div id="joint-mode-banner" class="joint-mode-banner" hidden>
+        <div class="joint-banner-left">
+          <span class="joint-live-badge">🤝 联合敬拜</span>
+          <span id="joint-banner-info" class="joint-banner-info"></span>
+        </div>
+        <button type="button" id="btn-exit-joint-banner" class="btn btn-exit-joint">← 退出联合敬拜</button>
+      </div>
+
       <!-- Top Header Bar -->
       <header class="stage-header">
         <div class="header-left">
@@ -236,6 +281,7 @@
           <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色">和弦色</button>
           <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF">📄 下载PDF</button>
           <button id="btn-lang-toggle" class="btn btn-ghost" title="切换界面语言">EN</button>
+          <button id="btn-header-joint" class="btn btn-joint-mini" title="进入联合敬拜中心">🤝 联合敬拜</button>
           <button id="btn-open-admin" class="btn btn-ghost" title="管理员后台" hidden>
             <span id="admin-header-label">🛡 后台</span> <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
           </button>
@@ -282,6 +328,27 @@
 
       <!-- Chord Sheet Viewport -->
       <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
+        <!-- Joint Worship Exclusive Stage Cards (Roster + Cue Note + Multilingual Section Filter) -->
+        <div id="joint-stage-extras" class="joint-stage-extras" hidden>
+          <details id="joint-roster-details" class="joint-roster-card" hidden>
+            <summary id="joint-roster-summary">📋 同工排班表 (Service Roster)</summary>
+            <pre id="joint-roster-text" class="joint-roster-text"></pre>
+          </details>
+          <div id="joint-cue-bar" class="joint-cue-bar" hidden>
+            <div class="joint-cue-content">
+              <strong id="joint-cue-label">🎬 转场 / 敬拜提示：</strong>
+              <span id="joint-cue-text"></span>
+            </div>
+            <button type="button" id="btn-edit-cue" class="mini-btn" hidden>✎ 提示</button>
+          </div>
+          <div id="joint-lang-filter" class="joint-lang-filter" hidden>
+            <button type="button" class="mini-btn active" data-seclang="ALL">全部语言</button>
+            <button type="button" class="mini-btn" data-seclang="zh">仅中文</button>
+            <button type="button" class="mini-btn" data-seclang="en">仅英文</button>
+            <button type="button" class="mini-btn" data-seclang="ta">仅淡米尔</button>
+          </div>
+        </div>
+
         <div id="chord-sheet" class="chord-sheet"></div>
         <div id="sheet-attribution" class="sheet-attribution" hidden></div>
       </section>
@@ -357,9 +424,19 @@
             </select>
           </div>
           <div class="form-field">
-            <label for="input-tempo">速度 / 拍号（可选，用于 BPM 节拍灯）</label>
+            <label for="input-tempo">速度 / 拍号（可选）</label>
             <input id="input-tempo" type="text" placeholder="例如：72 BPM" />
           </div>
+        </div>
+
+        <div class="form-field">
+          <label for="input-song-section">所属部门歌库（平时仅该部门可见；联合敬拜时全教会可调用）</label>
+          <select id="input-song-section">
+            <option value="Chinese">中文部 (Chinese)</option>
+            <option value="English">英文部 (English)</option>
+            <option value="Tamil">淡米尔部 (Tamil)</option>
+            <option value="Joint">联合专用 (Joint)</option>
+          </select>
         </div>
 
         <!-- Smart 2-line Converter Box -->
@@ -548,6 +625,62 @@ G        D/F#    Em        Bm
           <button type="button" id="btn-gmail-reject" class="btn btn-danger">❌ 拒绝申请</button>
           <button type="button" id="btn-gmail-approve" class="btn btn-primary">✅ 确认批准编辑权限</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Joint Worship Event Create / Edit Modal -->
+  <div id="joint-event-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="joint-event-modal-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="joint-event-modal-title">联合敬拜活动设置</h2>
+        <button id="btn-close-joint-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <form id="joint-event-form" class="modal-body">
+        <input type="hidden" id="edit-joint-event-id" />
+        <div class="form-field">
+          <label for="input-event-title">活动名称 *</label>
+          <input id="input-event-title" type="text" required maxlength="100" placeholder="例如：2027 复活节联合崇拜" />
+        </div>
+        <div class="form-field">
+          <label for="input-event-date">活动日期</label>
+          <input id="input-event-date" type="date" />
+        </div>
+        <div class="form-field">
+          <label>参与部门</label>
+          <div class="event-sec-checks">
+            <label><input type="checkbox" name="eventSections" value="Chinese" checked /> 中文部</label>
+            <label><input type="checkbox" name="eventSections" value="English" checked /> 英文部</label>
+            <label><input type="checkbox" name="eventSections" value="Tamil" checked /> 淡米尔部</label>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="input-event-roster">同工排班表（主领、司琴、吉他、贝斯、鼓手、音控、投影等）</label>
+          <textarea id="input-event-roster" rows="5" maxlength="2800" placeholder="主领：&#10;司琴：&#10;电/木吉他：&#10;鼓手/贝斯：&#10;音控/投影："></textarea>
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button type="button" id="btn-delete-joint-event" class="btn btn-danger" hidden>删除此活动</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" id="btn-cancel-joint-modal" class="btn btn-ghost">取消</button>
+            <button type="submit" class="btn btn-primary">保存活动</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Joint Worship Event QR Code & Guest Share Modal -->
+  <div id="event-share-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="event-share-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="event-share-title">📱 联合活动快捷入口 / 二维码</h2>
+        <button id="btn-close-share-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body" style="align-items:center;text-align:center;">
+        <p id="event-share-desc" class="pdf-modal-desc">客座乐手或跨部门同工扫码登录 Google 后，将自动直达本场联合敬拜歌单：</p>
+        <img id="event-qr-img" class="event-qr-img" alt="Joint Event QR Code" />
+        <input id="event-share-url" type="text" readonly class="admin-search-input" style="text-align:center;font-size:13px;" />
+        <button type="button" id="btn-copy-event-url" class="btn btn-primary btn-full">📋 复制活动专属链接</button>
       </div>
     </div>
   </div>
