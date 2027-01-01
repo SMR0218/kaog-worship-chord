@@ -1,4 +1,4 @@
-import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=20';
+import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=21';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -7,9 +7,9 @@ import {
   normalizeKey
 } from './transpose.js';
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
-import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=20';
+import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=20';
+import { t } from './i18n.js?v=21';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -25,6 +25,8 @@ import {
   subscribeAuth,
   subscribeSongs,
   subscribeSetlistConfig,
+  subscribeSundaySetlists,
+  saveSundaySetlistForDateToCloud,
   subscribeMyEditorStatus,
   subscribeMyEditRequest,
   subscribeAllEditRequests,
@@ -37,7 +39,9 @@ import {
   seedCloudSongsIfEmpty,
   subscribeJointEvents,
   saveJointEventToCloud,
-  deleteJointEventFromCloud,
+  archiveJointEventAsBackup,
+  restoreArchivedJointEvent,
+  dismissArchivedJointEventPrompt,
   submitEditPermissionRequest,
   sendAdminTestNotificationEmail,
   fetchEditRequestByUid,
@@ -57,7 +61,7 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js?v=20';
+} from './firebase.js?v=21';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
@@ -66,6 +70,28 @@ const STORAGE_KEYS = {
 };
 const REVIEW_SESSION_KEY = 'wc_pending_gmail_review_v1';
 const JOINT_EVENT_SESSION_KEY = 'wc_pending_joint_event_v1';
+const SUNDAY_TARGET_SESSION_KEY = 'wc_pending_sunday_target_v1';
+
+// --- Date Helpers (ISO YYYY-MM-DD for storage, DD/MM/YYYY for display) ---
+function toIsoDate(d) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function getUpcomingSundayIso(base = new Date()) {
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  const day = d.getDay(); // 0 = Sunday
+  if (day !== 0) {
+    d.setDate(d.getDate() + (7 - day));
+  }
+  return toIsoDate(d);
+}
+
+function formatDmyDate(isoStr) {
+  const m = String(isoStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoStr || '';
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
 
 // State
 const state = {
@@ -74,42 +100,52 @@ const state = {
   editingOwnProfile: false,
   isAdmin: false,
   isApprovedEditor: false,
-  editorRole: 'viewer', // 'viewer' | 'editor' | 'section_leader'
+  editorRole: 'viewer', // 'viewer' | 'editor' | 'section_leader' | 'joint_director'
   leaderSection: '', // '' | 'Chinese' | 'English' | 'Tamil'
   myEditRequest: null,
   allEditRequests: [],
   allApprovedEditors: [],
   allUsers: [],
-  userSectionCache: {}, // { [uid]: { section, name } } for Section Leader scoped approvals
+  userSectionCache: {},
   allPdfDownloads: [],
   pendingReviewTarget: null,
   youtubeVerifySession: null,
 
-  adminActiveTab: 'approvals', // 'approvals' | 'users' | 'pdfs' | 'trash'
+  adminActiveTab: 'approvals',
   adminUserSearch: '',
   adminPdfSearch: '',
 
   // Department Isolation & Dedicated Joint Worship Hub Mode
-  mode: 'normal', // 'normal' (isolated by activeSection) | 'joint' (Joint Worship Hub)
+  mode: 'normal', // 'normal' | 'joint'
   activeSection: 'Chinese', // 'Chinese' | 'English' | 'Tamil'
-  jointEvents: [],
+  selectedSundayDate: getUpcomingSundayIso(),
+  sundaySetlistsBySection: { Chinese: {}, English: {}, Tamil: {} },
+  pendingSundayTarget: null, // { section, date } from Normal Sunday QR code!
+
+  jointEvents: [], // Includes both active (!archived) and backed-up (archived) events
   activeJointEventId: null,
   pendingJointEventId: null,
-  jointDeptFilter: 'ALL', // 'ALL' | 'Chinese' | 'English' | 'Tamil'
-  jointLangSectionFilter: 'ALL', // 'ALL' | 'zh' | 'en' | 'ta'
+  pendingRestoreEvent: null,
+  jointDeptFilter: 'ALL',
+  jointLangSectionFilter: 'ALL',
+
+  // Interactive Calendar Modal state
+  calendarContext: 'normal', // 'normal' | 'joint'
+  calendarViewYear: new Date().getFullYear(),
+  calendarViewMonth: new Date().getMonth(),
 
   songs: [],
   trashedSongs: [],
-  setlist: [],
-  setlistKeys: {}, // Cloud broadcast keys per songId for Normal activeSection
-  setlistSortMode: 'custom', // 'custom' | 'alpha'
-  songPrefs: {}, // Per-device: { [songId]: { transpose: number | null, capo: number } }
+  legacySetlist: [],
+  legacySetlistKeys: {},
+  legacySetlistSortMode: 'custom',
+  songPrefs: {},
 
   // Stage tools runtime
   wakeLockSentinel: null,
   wakeLockEnabled: false,
   autoScrollActive: false,
-  autoScrollSpeed: 1, // 1..4
+  autoScrollSpeed: 1,
   autoScrollRaf: null,
   autoScrollAccum: 0,
   bpmTimer: null,
@@ -119,11 +155,11 @@ const state = {
   ui: {
     lang: 'zh', // 'zh' | 'en' | 'ta'
     currentSongId: null,
-    activeTab: 'setlist', // 'setlist' | 'library'
+    activeTab: 'setlist',
     searchQuery: '',
     fontSize: 20,
-    chordColor: 'yellow', // 'yellow' | 'cyan'
-    themeMode: 'night', // 'night' | 'day'
+    chordColor: 'yellow',
+    themeMode: 'night',
     stageFocus: false,
     sidebarCollapsedDesktop: false
   }
@@ -133,6 +169,7 @@ let unsubscribers = [];
 let leaderUnsubscribers = [];
 let setlistUnsub = null;
 let sessionActive = false;
+let introTimers = [];
 
 function isSectionLeader() {
   return Boolean(
@@ -140,6 +177,14 @@ function isSectionLeader() {
     state.isApprovedEditor &&
     state.editorRole === 'section_leader' &&
     ['Chinese', 'English', 'Tamil'].includes(state.leaderSection)
+  );
+}
+
+function isJointDirector() {
+  return Boolean(
+    !state.isAdmin &&
+    state.isApprovedEditor &&
+    state.editorRole === 'joint_director'
   );
 }
 
@@ -151,8 +196,13 @@ function canOpenAdminPanel() {
   return Boolean(state.isAdmin || isSectionLeader());
 }
 
-function canDeleteJointEvent() {
-  return Boolean(state.isAdmin || isSectionLeader());
+/**
+ * Only Super Admin OR appointed Joint Worship Director (联合敬拜负责人)
+ * can confirm deleting (archiving with cloud backup) a Joint Event on Exit,
+ * and restore a backed-up Joint Event on Re-Entry!
+ */
+function canArchiveJointEvents() {
+  return Boolean(state.isAdmin || isJointDirector());
 }
 
 function sectionFromProfile(profile) {
@@ -163,6 +213,9 @@ function sectionFromProfile(profile) {
 
 // DOM Elements
 const el = {
+  jointIntroOverlay: document.getElementById('joint-intro-overlay'),
+  jointIntroText: document.getElementById('joint-intro-text'),
+
   authLoading: document.getElementById('auth-loading'),
   authGate: document.getElementById('auth-gate'),
   btnGoogleLogin: document.getElementById('btn-google-login'),
@@ -208,8 +261,14 @@ const el = {
 
   btnToggleJointMode: document.getElementById('btn-toggle-joint-mode'),
 
+  normalCalendarBar: document.getElementById('normal-calendar-bar'),
+  btnOpenNormalCalendar: document.getElementById('btn-open-normal-calendar'),
+  normalDateLabel: document.getElementById('normal-date-label'),
+  btnShareNormalQr: document.getElementById('btn-share-normal-qr'),
+
   jointEventControls: document.getElementById('joint-event-controls'),
   jointEventSelect: document.getElementById('joint-event-select'),
+  btnOpenJointCalendar: document.getElementById('btn-open-joint-calendar'),
   btnNewJointEvent: document.getElementById('btn-new-joint-event'),
   btnEditJointEvent: document.getElementById('btn-edit-joint-event'),
   btnShareJointEvent: document.getElementById('btn-share-joint-event'),
@@ -391,9 +450,32 @@ const el = {
   inputEventTitle: document.getElementById('input-event-title'),
   inputEventDate: document.getElementById('input-event-date'),
   inputEventRoster: document.getElementById('input-event-roster'),
-  btnDeleteJointEvent: document.getElementById('btn-delete-joint-event'),
+
+  calendarModal: document.getElementById('calendar-modal'),
+  calendarModalTitle: document.getElementById('calendar-modal-title'),
+  btnCloseCalendarModal: document.getElementById('btn-close-calendar-modal'),
+  btnCalPrevMonth: document.getElementById('btn-cal-prev-month'),
+  calMonthLabel: document.getElementById('cal-month-label'),
+  btnCalNextMonth: document.getElementById('btn-cal-next-month'),
+  btnCalThisSunday: document.getElementById('btn-cal-this-sunday'),
+  calWeekdays: document.getElementById('cal-weekdays'),
+  calDaysGrid: document.getElementById('cal-days-grid'),
+  calDaySummary: document.getElementById('cal-day-summary'),
+
+  jointExitModal: document.getElementById('joint-exit-modal'),
+  btnCloseJointExit: document.getElementById('btn-close-joint-exit'),
+  jointExitDesc: document.getElementById('joint-exit-desc'),
+  btnExitKeepEvent: document.getElementById('btn-exit-keep-event'),
+  btnExitArchiveEvent: document.getElementById('btn-exit-archive-event'),
+
+  jointRestoreModal: document.getElementById('joint-restore-modal'),
+  btnCloseJointRestore: document.getElementById('btn-close-joint-restore'),
+  jointRestoreDesc: document.getElementById('joint-restore-desc'),
+  btnDismissRestoreEvent: document.getElementById('btn-dismiss-restore-event'),
+  btnConfirmRestoreEvent: document.getElementById('btn-confirm-restore-event'),
 
   eventShareModal: document.getElementById('event-share-modal'),
+  eventShareTitle: document.getElementById('event-share-title'),
   btnCloseShareModal: document.getElementById('btn-close-share-modal'),
   eventShareDesc: document.getElementById('event-share-desc'),
   eventQrImg: document.getElementById('event-qr-img'),
@@ -409,17 +491,11 @@ function cloneData(obj) {
 }
 
 function safeSetStorage(key, value) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {}
+  try { localStorage.setItem(key, value); } catch {}
 }
 
 function safeGetStorage(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
+  try { return localStorage.getItem(key); } catch { return null; }
 }
 
 function tr(key) {
@@ -448,19 +524,21 @@ function escapeHtml(str) {
 
 function getShortDeptTag(section) {
   const lang = state.ui.lang;
-  if (section === 'English') return lang === 'zh' ? '英文部' : lang === 'ta' ? 'EN' : 'EN';
+  if (section === 'English') return lang === 'zh' ? '英文部' : 'EN';
   if (section === 'Tamil') return lang === 'zh' ? '淡米尔' : lang === 'ta' ? 'தமிழ்' : 'Tamil';
   if (section === 'Joint') return lang === 'zh' ? '联合' : lang === 'ta' ? 'இணைந்த' : 'Joint';
   return lang === 'zh' ? '中文部' : lang === 'ta' ? 'சீன' : 'CN';
 }
 
-// Capture ?review=...&uid=... AND ?jointEvent=... BEFORE OAuth redirect strips query params!
+// Capture ?review=..., ?jointEvent=..., AND ?section=...&date=... BEFORE OAuth strips URL query params!
 function capturePendingUrlParams() {
   try {
     const params = new URLSearchParams(window.location.search);
     const review = params.get('review');
     const uid = params.get('uid') || '';
     const jointEvent = params.get('jointEvent');
+    const sectionParam = params.get('section');
+    const dateParam = params.get('date');
     let dirty = false;
 
     if (review) {
@@ -472,9 +550,23 @@ function capturePendingUrlParams() {
       state.pendingJointEventId = jointEvent;
       dirty = true;
     } else {
-      const existing = sessionStorage.getItem(JOINT_EVENT_SESSION_KEY);
-      if (existing) state.pendingJointEventId = existing;
+      const existingJoint = sessionStorage.getItem(JOINT_EVENT_SESSION_KEY);
+      if (existingJoint) state.pendingJointEventId = existingJoint;
     }
+
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      const validSec = ['Chinese', 'English', 'Tamil'].includes(sectionParam) ? sectionParam : '';
+      const payload = { section: validSec, date: dateParam };
+      sessionStorage.setItem(SUNDAY_TARGET_SESSION_KEY, JSON.stringify(payload));
+      state.pendingSundayTarget = payload;
+      dirty = true;
+    } else {
+      const existingSunday = sessionStorage.getItem(SUNDAY_TARGET_SESSION_KEY);
+      if (existingSunday) {
+        try { state.pendingSundayTarget = JSON.parse(existingSunday); } catch {}
+      }
+    }
+
     if (dirty) {
       const cleanUrl = `${window.location.origin}${window.location.pathname}`;
       window.history.replaceState({}, document.title, cleanUrl);
@@ -485,9 +577,7 @@ function capturePendingUrlParams() {
 function loadPersonalPrefs() {
   try {
     const savedPrefs = JSON.parse(safeGetStorage(STORAGE_KEYS.SONG_PREFS) || 'null');
-    if (savedPrefs && typeof savedPrefs === 'object') {
-      state.songPrefs = savedPrefs;
-    }
+    if (savedPrefs && typeof savedPrefs === 'object') state.songPrefs = savedPrefs;
 
     const savedUi = JSON.parse(safeGetStorage(STORAGE_KEYS.UI_PREFS) || 'null');
     if (savedUi && typeof savedUi === 'object') {
@@ -526,26 +616,77 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.toast.classList.remove('show'), 3200);
 }
 
-// --- Department Isolation & Joint Mode Selectors ---
+// --- Normal Sunday Setlist State Resolution (Per-Date Calendar + Legacy Fallback) ---
 
-function getActiveJointEvent() {
-  if (state.jointEvents.length === 0) return null;
-  if (state.activeJointEventId) {
-    const found = state.jointEvents.find((e) => e.id === state.activeJointEventId);
-    if (found) return found;
+function getActiveNormalSetlistConfig() {
+  const secMap = state.sundaySetlistsBySection[state.activeSection] || {};
+  const datedDoc = secMap[state.selectedSundayDate];
+  if (datedDoc) {
+    return {
+      songIds: datedDoc.songIds || [],
+      setlistKeys: datedDoc.setlistKeys || {},
+      sortMode: datedDoc.sortMode === 'alpha' ? 'alpha' : 'custom',
+      isDatedDoc: true
+    };
   }
-  return state.jointEvents[0];
+  if (state.selectedSundayDate === getUpcomingSundayIso()) {
+    return {
+      songIds: state.legacySetlist || [],
+      setlistKeys: state.legacySetlistKeys || {},
+      sortMode: state.legacySetlistSortMode === 'alpha' ? 'alpha' : 'custom',
+      isDatedDoc: false
+    };
+  }
+  return {
+    songIds: [],
+    setlistKeys: {},
+    sortMode: 'custom',
+    isDatedDoc: false
+  };
 }
 
-/**
- * STRICT ISOLATION:
- * - Normal mode: ONLY songs belonging to `state.activeSection`!
- * - Joint Worship Hub: ALL departments' songs!
- */
-function getVisibleSongs() {
-  if (state.mode === 'joint') {
-    return state.songs;
+async function saveCurrentNormalSetlist({ songIds, setlistKeys, sortMode }) {
+  const userEmail = state.user?.email || 'editor';
+  await saveSundaySetlistForDateToCloud(
+    state.activeSection,
+    state.selectedSundayDate,
+    { songIds, setlistKeys, sortMode },
+    userEmail
+  );
+  if (state.selectedSundayDate === getUpcomingSundayIso()) {
+    await saveSetlistConfigToCloud(
+      state.activeSection,
+      { songIds, setlistKeys, sortMode },
+      userEmail
+    );
   }
+}
+
+// --- Department Isolation & Joint Mode Selectors ---
+
+function getActiveJointEvents() {
+  return state.jointEvents.filter((e) => !e.archived);
+}
+
+function getLatestRestorableBackupEvent() {
+  const backups = state.jointEvents
+    .filter((e) => e.archived === true && e.restoreDismissed !== true)
+    .sort((a, b) => (b.archivedAt || b.updatedAt || 0) - (a.archivedAt || a.updatedAt || 0));
+  return backups[0] || null;
+}
+
+function getActiveJointEvent() {
+  const activeList = getActiveJointEvents();
+  if (activeList.length === 0) return null;
+  if (state.activeJointEventId) {
+    const found = activeList.find((e) => e.id === state.activeJointEventId);
+    if (found) return found;
+  }
+  return activeList[0];
+}
+
+function getVisibleSongs() {
+  if (state.mode === 'joint') return state.songs;
   return state.songs.filter((s) => (s.section || 'Chinese') === state.activeSection);
 }
 
@@ -565,9 +706,10 @@ function getEffectiveSongKeys(song) {
   const pref = getSongPref(song.id);
   const origKey = normalizeKey(song.originalKey);
   const activeEvt = state.mode === 'joint' ? getActiveJointEvent() : null;
+  const normalCfg = state.mode === 'normal' ? getActiveNormalSetlistConfig() : null;
   const rawBroadcast = state.mode === 'joint'
     ? activeEvt?.eventKeys?.[song.id]
-    : state.setlistKeys[song.id];
+    : normalCfg?.setlistKeys?.[song.id];
   const broadcastKey = rawBroadcast ? normalizeKey(rawBroadcast) : null;
 
   let transposeSteps = 0;
@@ -597,10 +739,11 @@ function getOrderedSetlistSongs() {
       .map((songId) => state.songs.find((s) => s.id === songId))
       .filter(Boolean);
   }
+  const normalCfg = getActiveNormalSetlistConfig();
   const sectionSongs = getVisibleSongs();
   const byId = new Map(sectionSongs.map((s) => [s.id, s]));
-  const list = state.setlist.map((songId) => byId.get(songId)).filter(Boolean);
-  if (state.setlistSortMode === 'alpha') {
+  const list = normalCfg.songIds.map((songId) => byId.get(songId)).filter(Boolean);
+  if (normalCfg.sortMode === 'alpha') {
     return list.sort(compareWorshipSongs);
   }
   return list;
@@ -614,17 +757,110 @@ function ensureCurrentSongSelected() {
   }
 }
 
-// --- Joint Mode Switcher ---
-function setAppMode(nextMode) {
+// --- Minimalist Logo Illumination Intro Animation (Entering Joint Worship) ---
+function clearIntroTimers() {
+  for (const id of introTimers) clearTimeout(id);
+  introTimers = [];
+}
+
+function getJointIntroGreeting() {
+  // Respect the user's language/department cleanly: Chinese / English / Tamil
+  if (state.ui.lang === 'en') return t('en', 'jointIntroLine');
+  if (state.ui.lang === 'ta') return t('ta', 'jointIntroLine');
+  if (state.ui.lang === 'zh') return t('zh', 'jointIntroLine');
+  if (state.myProfile?.section === 'English') return t('en', 'jointIntroLine');
+  if (state.myProfile?.section === 'Tamil') return t('ta', 'jointIntroLine');
+  return t('zh', 'jointIntroLine');
+}
+
+function finishIntroOverlay(onDone) {
+  clearIntroTimers();
+  el.jointIntroOverlay.classList.add('fade-out');
+  const tHide = setTimeout(() => {
+    el.jointIntroOverlay.hidden = true;
+    el.jointIntroOverlay.classList.remove('fade-out');
+    if (typeof onDone === 'function') onDone();
+  }, 380);
+  introTimers.push(tHide);
+}
+
+function playJointIntroAnimation(onDone) {
+  clearIntroTimers();
+  el.jointIntroText.textContent = getJointIntroGreeting();
+  el.jointIntroOverlay.classList.remove('fade-out');
+
+  // Force clean CSS animation restart on every entry
+  const stage = el.jointIntroOverlay.querySelector('.joint-intro-stage');
+  if (stage) {
+    const clone = stage.cloneNode(true);
+    stage.parentNode.replaceChild(clone, stage);
+    el.jointIntroText = clone.querySelector('#joint-intro-text');
+    el.jointIntroText.textContent = getJointIntroGreeting();
+  }
+
+  el.jointIntroOverlay.hidden = false;
+
+  const skipHandler = () => {
+    el.jointIntroOverlay.removeEventListener('click', skipHandler);
+    finishIntroOverlay(onDone);
+  };
+  el.jointIntroOverlay.addEventListener('click', skipHandler);
+
+  const tAuto = setTimeout(() => {
+    el.jointIntroOverlay.removeEventListener('click', skipHandler);
+    finishIntroOverlay(onDone);
+  }, 1550);
+  introTimers.push(tAuto);
+}
+
+// --- Joint Mode Switcher + Role-Restricted Exit & Restore Prompt ---
+
+function checkPendingJointRestorePrompt() {
+  if (state.mode !== 'joint' || !canArchiveJointEvents()) return;
+  const backupEvt = getLatestRestorableBackupEvent();
+  if (!backupEvt) return;
+
+  state.pendingRestoreEvent = backupEvt;
+  const dmy = formatDmyDate(backupEvt.date || toIsoDate(new Date(backupEvt.archivedAt || Date.now())));
+  const count = (backupEvt.songIds || []).length;
+
+  if (state.ui.lang === 'en') {
+    el.jointRestoreDesc.innerHTML =
+      `A backed-up Joint Worship setlist was found.<br/><br/>` +
+      `Do you want to restore the <strong>${escapeHtml(dmy)}</strong> worship setlist ` +
+      `(<strong>${escapeHtml(backupEvt.title)}</strong>, ${count} songs)?`;
+    el.btnConfirmRestoreEvent.textContent = '♻️ Restore Setlist';
+    el.btnDismissRestoreEvent.textContent = 'No, Keep Backup';
+  } else if (state.ui.lang === 'ta') {
+    el.jointRestoreDesc.innerHTML =
+      `<strong>${escapeHtml(dmy)}</strong> அன்று காப்புப்பிரதி செய்யப்பட்ட இணைந்த ஆராதனை பாடல் பட்டியலை ` +
+      `(<strong>${escapeHtml(backupEvt.title)}</strong>, ${count} பாடல்கள்) மீட்டெடுக்கவா?`;
+    el.btnConfirmRestoreEvent.textContent = '♻️ மீட்டெடு';
+    el.btnDismissRestoreEvent.textContent = 'வேண்டாம்';
+  } else {
+    el.jointRestoreDesc.innerHTML =
+      `检测到上次退出时备份保存的联合敬拜歌单：<br/><br/>` +
+      `是否要恢复 <strong>${escapeHtml(dmy)}</strong> 的联合敬拜歌单` +
+      `（<strong>${escapeHtml(backupEvt.title)}</strong>，共 ${count} 首歌）吗？`;
+    el.btnConfirmRestoreEvent.textContent = '♻️ 恢复歌单';
+    el.btnDismissRestoreEvent.textContent = '不需要';
+  }
+
+  el.jointRestoreModal.hidden = false;
+}
+
+function setAppMode(nextMode, { withIntro = false } = {}) {
   stopAutoScroll();
   stopBpmFlash();
-  state.mode = nextMode === 'joint' ? 'joint' : 'normal';
+  const enteringJoint = nextMode === 'joint';
+  state.mode = enteringJoint ? 'joint' : 'normal';
   state.jointLangSectionFilter = 'ALL';
 
-  if (state.mode === 'joint') {
+  if (enteringJoint) {
     state.ui.activeTab = 'setlist';
-    if (!state.activeJointEventId && state.jointEvents.length > 0) {
-      state.activeJointEventId = state.jointEvents[0].id;
+    const activeEvts = getActiveJointEvents();
+    if ((!state.activeJointEventId || !activeEvts.some((e) => e.id === state.activeJointEventId)) && activeEvts.length > 0) {
+      state.activeJointEventId = activeEvts[0].id;
     }
     const evtSongs = getOrderedSetlistSongs();
     if (evtSongs.length > 0) {
@@ -640,9 +876,54 @@ function setAppMode(nextMode) {
   saveUiPrefs();
   el.sheetViewport.scrollTop = 0;
   renderAll();
+
+  if (enteringJoint) {
+    if (withIntro) {
+      playJointIntroAnimation(() => checkPendingJointRestorePrompt());
+    } else {
+      checkPendingJointRestorePrompt();
+    }
+  }
 }
 
-// --- Per-Section Setlist Subscription (cleanly swapped when department changes) ---
+function requestExitJointMode() {
+  const activeEvt = getActiveJointEvent();
+  // Only Super Admin OR appointed Joint Worship Director gets the Exit-Delete-With-Backup choice!
+  if (canArchiveJointEvents() && activeEvt) {
+    const dmy = formatDmyDate(activeEvt.date || toIsoDate(new Date()));
+    if (state.ui.lang === 'en') {
+      el.jointExitDesc.innerHTML =
+        `Current Event: <strong>${escapeHtml(activeEvt.title)}</strong> (${escapeHtml(dmy)}).<br/>` +
+        `Exiting normally keeps the setlist intact. If the joint service has finished, you can confirm removing this setlist (an automatic cloud backup will be saved so you can restore it anytime when re-entering).`;
+      el.btnExitKeepEvent.textContent = '← Exit Only (Keep Setlist)';
+      el.btnExitArchiveEvent.textContent = '🗑 Service Ended: Delete Setlist & Exit (Auto-Backup)';
+    } else if (state.ui.lang === 'ta') {
+      el.jointExitDesc.innerHTML =
+        `தற்போதைய நிகழ்வு: <strong>${escapeHtml(activeEvt.title)}</strong> (${escapeHtml(dmy)}).<br/>` +
+        `சாதாரணமாக வெளியேறினால் பட்டியல் அழிக்கப்படாது. ஆராதனை முடிந்திருந்தால் பட்டியலை நீக்கலாம் (மீண்டும் நுழையும்போது மீட்டெடுக்க காப்புப்பிரதி சேமிக்கப்படும்).`;
+      el.btnExitKeepEvent.textContent = '← வெளியேறு மட்டும் (பட்டியலை வைத்திரு)';
+      el.btnExitArchiveEvent.textContent = '🗑 முடிந்தது: பட்டியலை நீக்கி வெளியேறு (காப்புப்பிரதி)';
+    } else {
+      el.jointExitDesc.innerHTML =
+        `当前联合活动：<strong>${escapeHtml(activeEvt.title)}</strong>（${escapeHtml(dmy)}）。<br/>` +
+        `直接退出<strong>不会删除</strong>歌单。只有当本场联合敬拜正式结束后，您才可点击下方确认删除歌单（系统会自动在云端备份，若误点，下次重新进入联合敬拜时会弹窗询问是否恢复）。`;
+      el.btnExitKeepEvent.textContent = '← 仅退出（保留本次联合歌单）';
+      el.btnExitArchiveEvent.textContent = '🗑 聚会已结束：确认删除本次歌单并退出（自动云端备份）';
+    }
+    el.jointExitModal.hidden = false;
+    return;
+  }
+
+  // Everyone else exits cleanly without touching/deleting any Joint Event!
+  setAppMode('normal');
+  showToast(
+    state.ui.lang === 'en'
+      ? 'Returned to Normal Section Worship'
+      : `已退出联合敬拜，回到${getBrandTitleForCurrentContext()}`
+  );
+}
+
+// --- Per-Section Legacy Setlist Subscription ---
 function subscribeToActiveSectionSetlist() {
   if (setlistUnsub) {
     try { setlistUnsub(); } catch {}
@@ -654,13 +935,13 @@ function subscribeToActiveSectionSetlist() {
     (cfg) => {
       if (state.activeSection !== targetSection) return;
       if (cfg) {
-        state.setlist = cfg.songIds;
-        state.setlistKeys = cfg.setlistKeys || {};
-        state.setlistSortMode = cfg.sortMode === 'alpha' ? 'alpha' : 'custom';
+        state.legacySetlist = cfg.songIds;
+        state.legacySetlistKeys = cfg.setlistKeys || {};
+        state.legacySetlistSortMode = cfg.sortMode === 'alpha' ? 'alpha' : 'custom';
       } else {
-        state.setlist = targetSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
-        state.setlistKeys = {};
-        state.setlistSortMode = 'custom';
+        state.legacySetlist = targetSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
+        state.legacySetlistKeys = {};
+        state.legacySetlistSortMode = 'custom';
       }
       if (state.mode === 'normal') {
         ensureCurrentSongSelected();
@@ -669,6 +950,162 @@ function subscribeToActiveSectionSetlist() {
     },
     (err) => console.warn('Setlist snapshot error:', err)
   );
+}
+
+// --- Interactive Calendar Modal (Normal Sunday & Joint Worship) ---
+
+function openCalendarModal(context) {
+  state.calendarContext = context === 'joint' ? 'joint' : 'normal';
+  const baseIso = state.calendarContext === 'joint'
+    ? (getActiveJointEvent()?.date || getUpcomingSundayIso())
+    : state.selectedSundayDate;
+  const parts = String(baseIso || '').split('-');
+  if (parts.length === 3) {
+    state.calendarViewYear = parseInt(parts[0], 10) || new Date().getFullYear();
+    state.calendarViewMonth = (parseInt(parts[1], 10) || 1) - 1;
+  } else {
+    const now = new Date();
+    state.calendarViewYear = now.getFullYear();
+    state.calendarViewMonth = now.getMonth();
+  }
+  renderCalendarModal();
+  el.calendarModal.hidden = false;
+}
+
+function closeCalendarModal() {
+  el.calendarModal.hidden = true;
+}
+
+function renderCalendarModal() {
+  const isJoint = state.calendarContext === 'joint';
+  const isEn = state.ui.lang === 'en';
+  const isTa = state.ui.lang === 'ta';
+  const y = state.calendarViewYear;
+  const m = state.calendarViewMonth;
+
+  el.calendarModalTitle.textContent = isJoint
+    ? (isEn ? '📅 Joint Worship Calendar' : isTa ? '📅 இணைந்த ஆராதனை நாட்காட்டி' : '📅 联合敬拜排歌日历')
+    : (isEn ? '📅 Sunday Worship Calendar' : isTa ? '📅 ஞாயிறு ஆராதனை நாட்காட்டி' : '📅 主日排歌日历');
+
+  const monthNamesEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  el.calMonthLabel.textContent = isEn ? `${monthNamesEn[m]} ${y}` : `${y} 年 ${m + 1} 月`;
+  el.btnCalThisSunday.textContent = tr('calendarThisSunday');
+
+  const wdLabels = isEn
+    ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    : isTa
+      ? ['ஞா', 'தி', 'செ', 'பு', 'வி', 'வெ', 'ச']
+      : ['日', '一', '二', '三', '四', '五', '六'];
+  el.calWeekdays.innerHTML = wdLabels.map((w) => `<span>${w}</span>`).join('');
+
+  const todayIso = toIsoDate(new Date());
+  const upcomingSunIso = getUpcomingSundayIso();
+  const selectedIso = isJoint ? (getActiveJointEvent()?.date || '') : state.selectedSundayDate;
+
+  // Build map of scheduled dates
+  const scheduledMap = new Map();
+  if (isJoint) {
+    for (const evt of getActiveJointEvents()) {
+      if (evt.date) {
+        scheduledMap.set(evt.date, evt);
+      }
+    }
+  } else {
+    const secMap = state.sundaySetlistsBySection[state.activeSection] || {};
+    for (const [dKey, docObj] of Object.entries(secMap)) {
+      if ((docObj.songIds || []).length > 0) {
+        scheduledMap.set(dKey, docObj);
+      }
+    }
+    if (!scheduledMap.has(upcomingSunIso) && (state.legacySetlist || []).length > 0) {
+      scheduledMap.set(upcomingSunIso, { songIds: state.legacySetlist });
+    }
+  }
+
+  const firstDay = new Date(y, m, 1);
+  const startOffset = firstDay.getDay();
+  const gridStart = new Date(y, m, 1 - startOffset);
+
+  el.calDaysGrid.innerHTML = '';
+  for (let i = 0; i < 42; i++) {
+    const cellDate = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+    const iso = toIsoDate(cellDate);
+    const inMonth = cellDate.getMonth() === m;
+    const isSunday = cellDate.getDay() === 0;
+    const hasPlan = scheduledMap.has(iso);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cal-day-cell';
+    if (!inMonth) btn.classList.add('other-month');
+    if (isSunday) btn.classList.add('is-sunday');
+    if (iso === todayIso) btn.classList.add('is-today');
+    if (iso === selectedIso) btn.classList.add('is-selected');
+
+    btn.innerHTML = `<span>${cellDate.getDate()}</span>${hasPlan ? '<span class="cal-day-dot"></span>' : ''}`;
+    btn.addEventListener('click', () => handleCalendarDatePicked(iso, scheduledMap.get(iso) || null));
+    el.calDaysGrid.appendChild(btn);
+  }
+
+  const dmySel = formatDmyDate(selectedIso || upcomingSunIso);
+  if (isJoint) {
+    el.calDaySummary.textContent = isEn
+      ? `Tap any date to open that Joint Event or create a new Joint Event on that date. Yellow dots indicate scheduled events.`
+      : `点击任意日期即可打开该日联合活动，或直接新建该日活动开始提前排歌（带亮点的日期已有排程）。`;
+  } else {
+    const count = getOrderedSetlistSongs().length;
+    el.calDaySummary.textContent = isEn
+      ? `Selected: ${dmySel} (${count} songs). Tap any future Sunday/date to arrange its setlist ahead of time — yellow dots mark dates with songs.`
+      : `当前日期：${dmySel}（已排 ${count} 首歌）。点击任意日期即可提前排歌，完成后点「📱 二维码」分享给伴唱与乐手。`;
+  }
+}
+
+function handleCalendarDatePicked(iso, existingEntry) {
+  const dmy = formatDmyDate(iso);
+  if (state.calendarContext === 'joint') {
+    if (existingEntry && existingEntry.id) {
+      state.activeJointEventId = existingEntry.id;
+      const evtSongs = getOrderedSetlistSongs();
+      if (evtSongs.length > 0) state.ui.currentSongId = evtSongs[0].id;
+      closeCalendarModal();
+      renderAll();
+      showToast(state.ui.lang === 'en' ? `Opened Joint Event: ${existingEntry.title}` : `已切换至 ${dmy} 联合活动「${existingEntry.title}」`);
+      return;
+    }
+    closeCalendarModal();
+    if (canEditSongs()) {
+      openJointEventModal(null, iso);
+      showToast(state.ui.lang === 'en' ? `Create Joint Event for ${dmy}` : `为 ${dmy} 新建联合敬拜活动并开始排歌`);
+    } else {
+      showToast(state.ui.lang === 'en' ? `No Joint Event scheduled on ${dmy}` : `${dmy} 暂无已排好的联合敬拜活动`);
+    }
+    return;
+  }
+
+  // Normal Sunday Mode date switch!
+  state.selectedSundayDate = iso;
+  state.ui.activeTab = 'setlist';
+  closeCalendarModal();
+  const ordered = getOrderedSetlistSongs();
+  if (ordered.length > 0) {
+    state.ui.currentSongId = ordered[0].id;
+  } else {
+    ensureCurrentSongSelected();
+  }
+  renderAll();
+  if (ordered.length > 0) {
+    showToast(
+      state.ui.lang === 'en'
+        ? `Switched to ${dmy} (${ordered.length} songs)`
+        : `已切换至 ${dmy} 主日歌单（共 ${ordered.length} 首）`
+    );
+  } else {
+    showToast(
+      state.ui.lang === 'en'
+        ? `Selected ${dmy} — switch to All Songs and tap "+ Set" to arrange`
+        : `已选定 ${dmy}：切换到「全部歌库」点「+ 歌单」即可为该日提前排歌`
+    );
+  }
 }
 
 // --- Stage Tools: Wake Lock, Auto-Scroll, Silent Visual BPM ---
@@ -781,7 +1218,7 @@ function toggleBpmFlash() {
   state.bpmTimer = setInterval(pulse, intervalMs);
 }
 
-// --- Sidebar Toggle (Works on BOTH Desktop & Mobile!) ---
+// --- Sidebar Toggle ---
 function openSidebar() {
   if (window.innerWidth > 900) {
     state.ui.sidebarCollapsedDesktop = !state.ui.sidebarCollapsedDesktop;
@@ -920,7 +1357,6 @@ function openProfileGate(user, isEditMode = false) {
   el.inputProfileName.focus();
 }
 
-// Post-Login Flow: Language Choice (zh/en/ta) -> Kicked Check -> Profile Check -> Enter Own Department!
 async function handleSignedInUser(user) {
   clearCloudSubscriptions();
   state.user = user;
@@ -1014,14 +1450,30 @@ async function startAuthenticatedAppSession(user) {
   if (sessionActive) return;
   sessionActive = true;
 
-  // Automatically route user into their OWN department's isolated system!
   state.activeSection = sectionFromProfile(state.myProfile);
+  state.selectedSundayDate = getUpcomingSundayIso();
 
-  // If user arrived via a Joint Event QR/Link (?jointEvent=...), auto-enter Joint Worship Hub!
+  // Check if user scanned a Normal Sunday QR code (?section=...&date=...)
+  if (state.pendingSundayTarget && state.pendingSundayTarget.date) {
+    if (['Chinese', 'English', 'Tamil'].includes(state.pendingSundayTarget.section)) {
+      state.activeSection = state.pendingSundayTarget.section;
+    }
+    state.selectedSundayDate = state.pendingSundayTarget.date;
+    state.ui.activeTab = 'setlist';
+    try { sessionStorage.removeItem(SUNDAY_TARGET_SESSION_KEY); } catch {}
+    showToast(
+      state.ui.lang === 'en'
+        ? `Opened ${formatDmyDate(state.selectedSundayDate)} Sunday Setlist`
+        : `已直达 ${formatDmyDate(state.selectedSundayDate)} 主日歌单`
+    );
+  }
+
+  let enteredViaJointQr = false;
   if (state.pendingJointEventId) {
     state.mode = 'joint';
     state.activeJointEventId = state.pendingJointEventId;
     state.ui.activeTab = 'setlist';
+    enteredViaJointQr = true;
     try { sessionStorage.removeItem(JOINT_EVENT_SESSION_KEY); } catch {}
   } else {
     state.mode = 'normal';
@@ -1031,11 +1483,14 @@ async function startAuthenticatedAppSession(user) {
 
   if (state.songs.length === 0) {
     state.songs = cloneData(DEFAULT_SONGS);
-    state.setlist = state.activeSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
+    state.legacySetlist = state.activeSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
     ensureCurrentSongSelected();
   }
 
   renderAll();
+  if (enteredViaJointQr) {
+    playJointIntroAnimation(() => checkPendingJointRestorePrompt());
+  }
 
   // Live watch own profile for immediate Kick enforcement
   unsubscribers.push(
@@ -1062,7 +1517,6 @@ async function startAuthenticatedAppSession(user) {
     }
   }
 
-  // Songs collection (contains all sections; strictly filtered by activeSection in Normal Mode!)
   unsubscribers.push(
     subscribeSongs(
       ({ active, trashed }) => {
@@ -1079,16 +1533,40 @@ async function startAuthenticatedAppSession(user) {
     )
   );
 
-  // Per-department Sunday setlist
+  // Per-department legacy setlist fallback
   subscribeToActiveSectionSetlist();
 
-  // Joint Worship Events (used ONLY when inside Joint Worship Hub)
+  // Per-date Advance Calendar Sunday Setlists
+  unsubscribers.push(
+    subscribeSundaySetlists(
+      (bySec) => {
+        state.sundaySetlistsBySection = bySec;
+        if (state.pendingSundayTarget && state.mode === 'normal') {
+          const ordered = getOrderedSetlistSongs();
+          if (ordered.length > 0) state.ui.currentSongId = ordered[0].id;
+          state.pendingSundayTarget = null;
+        }
+        if (state.mode === 'normal') {
+          ensureCurrentSongSelected();
+          renderAll();
+        }
+        if (!el.calendarModal.hidden && state.calendarContext === 'normal') {
+          renderCalendarModal();
+        }
+      },
+      (err) => console.warn('sundaySetlists listener:', err)
+    )
+  );
+
+  // Joint Worship Events (Active + Archived Cloud Backups)
   unsubscribers.push(
     subscribeJointEvents(
       (events) => {
         state.jointEvents = events;
+        const activeEvts = getActiveJointEvents();
+
         if (state.pendingJointEventId) {
-          const matched = events.find((e) => e.id === state.pendingJointEventId);
+          const matched = activeEvts.find((e) => e.id === state.pendingJointEventId);
           if (matched) {
             state.activeJointEventId = matched.id;
             state.pendingJointEventId = null;
@@ -1097,12 +1575,15 @@ async function startAuthenticatedAppSession(user) {
             }
           }
         }
-        if (!state.activeJointEventId && events.length > 0) {
-          state.activeJointEventId = events[0].id;
+        if ((!state.activeJointEventId || !activeEvts.some((e) => e.id === state.activeJointEventId)) && activeEvts.length > 0) {
+          state.activeJointEventId = activeEvts[0].id;
         }
         if (state.mode === 'joint') {
           ensureCurrentSongSelected();
           renderAll();
+        }
+        if (!el.calendarModal.hidden && state.calendarContext === 'joint') {
+          renderCalendarModal();
         }
       },
       (err) => console.warn('jointEvents listener:', err)
@@ -1190,6 +1671,7 @@ function showSignedOutGate() {
   state.trashedSongs = [];
   state.jointEvents = [];
   state.activeJointEventId = null;
+  state.sundaySetlistsBySection = { Chinese: {}, English: {}, Tamil: {} };
   state.mode = 'normal';
 
   el.authError.hidden = true;
@@ -1238,7 +1720,6 @@ function applyUiPreferences() {
   document.body.classList.toggle('sidebar-collapsed', state.ui.sidebarCollapsedDesktop);
   el.btnExitFocus.hidden = !state.ui.stageFocus;
 
-  // Stage tools state
   el.btnWakeLock.classList.toggle('tool-active', state.wakeLockEnabled);
   el.btnWakeLock.textContent = state.wakeLockEnabled ? tr('wakeOn') : tr('wakeOff');
 
@@ -1247,7 +1728,6 @@ function applyUiPreferences() {
   el.btnScrollSpeed.hidden = !state.autoScrollActive;
   el.btnScrollSpeed.textContent = `${state.autoScrollSpeed}x`;
 
-  // Pure Single-Language UI Texts + Mode-Specific Labels
   el.brandTitle.textContent = getBrandTitleForCurrentContext();
   el.brandSub.textContent = isJoint ? tr('brandSubJoint') : tr('brandSubNormal');
 
@@ -1257,6 +1737,12 @@ function applyUiPreferences() {
   el.jointModeBanner.hidden = !isJoint;
   el.jointEventControls.hidden = !isJoint;
   el.jointStageExtras.hidden = !isJoint;
+
+  // Normal Sunday Calendar Date Display
+  const dmy = formatDmyDate(state.selectedSundayDate);
+  const isUpcomingSun = state.selectedSundayDate === getUpcomingSundayIso();
+  el.normalDateLabel.textContent = isUpcomingSun ? `${dmy} (${tr('calendarThisSunday')})` : dmy;
+  el.btnShareNormalQr.textContent = tr('shareSundayQrBtn');
 
   el.tabSetlistLabel.textContent = isJoint ? tr('tabJointEvents') : tr('tabSetlist');
   el.tabLibraryLabel.textContent = isJoint ? tr('tabJointLibrary') : tr('tabLibrary');
@@ -1270,9 +1756,10 @@ function applyUiPreferences() {
     btn.classList.toggle('active', btn.dataset.dept === state.jointDeptFilter);
   });
 
+  const normalCfg = getActiveNormalSetlistConfig();
   el.songSearch.placeholder = tr('searchPlaceholder');
   el.btnSetlistSortMode.hidden = isJoint;
-  el.btnSetlistSortMode.textContent = state.setlistSortMode === 'alpha' ? tr('setlistSortAlpha') : tr('setlistSortCustom');
+  el.btnSetlistSortMode.textContent = normalCfg.sortMode === 'alpha' ? tr('setlistSortAlpha') : tr('setlistSortCustom');
   el.btnBundlePdf.textContent = tr('bundlePdfBtn');
   el.btnResetDefaults.textContent = tr('resetDefaults');
   el.btnLogout.textContent = tr('logoutBtn');
@@ -1290,6 +1777,7 @@ function applyUiPreferences() {
   if (el.capoSelect.options[0]) el.capoSelect.options[0].textContent = tr('capoNone');
   el.btnPrevSong.textContent = tr('prevSong');
   el.btnNextSong.textContent = tr('nextSong');
+  el.btnOpenJointCalendar.textContent = tr('jointCalendarBtn');
   el.btnNewJointEvent.textContent = tr('newEventBtn');
   el.btnEditJointEvent.textContent = tr('editEventBtn');
   el.btnShareJointEvent.textContent = tr('shareEventBtn');
@@ -1333,6 +1821,9 @@ function renderUserRoleUi() {
   if (state.isAdmin) {
     el.userRoleBadge.textContent = tr('roleAdmin');
     el.userRoleBadge.classList.add('role-admin');
+  } else if (isJointDirector()) {
+    el.userRoleBadge.textContent = tr('roleDirector');
+    el.userRoleBadge.classList.add('role-admin');
   } else if (isSectionLeader()) {
     const secName = formatSectionLabel(state.leaderSection, '', state.ui.lang);
     el.userRoleBadge.textContent = `${tr('roleLeader')} (${secName})`;
@@ -1370,22 +1861,23 @@ function renderUserRoleUi() {
 
 function renderJointEventControls() {
   if (state.mode !== 'joint') return;
+  const activeEvts = getActiveJointEvents();
   const activeEvt = getActiveJointEvent();
   const canEdit = canEditSongs();
 
   el.jointEventSelect.innerHTML = '';
-  if (state.jointEvents.length === 0) {
+  if (activeEvts.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
     opt.textContent = state.ui.lang === 'en'
       ? 'No Joint Events Yet'
-      : state.ui.lang === 'ta' ? 'இணைந்த நிகழ்வுகள் இல்லை' : '暂无联合敬拜活动（请先新建）';
+      : state.ui.lang === 'ta' ? 'இணைந்த நிகழ்வுகள் இல்லை' : '暂无联合敬拜活动（请先点日历或新建）';
     el.jointEventSelect.appendChild(opt);
   } else {
-    for (const evt of state.jointEvents) {
+    for (const evt of activeEvts) {
       const opt = document.createElement('option');
       opt.value = evt.id;
-      opt.textContent = evt.date ? `${evt.date} · ${evt.title}` : evt.title;
+      opt.textContent = evt.date ? `${formatDmyDate(evt.date)} · ${evt.title}` : evt.title;
       if (activeEvt && evt.id === activeEvt.id) opt.selected = true;
       el.jointEventSelect.appendChild(opt);
     }
@@ -1397,7 +1889,7 @@ function renderJointEventControls() {
 
   if (activeEvt) {
     const secLabels = (activeEvt.sections || []).map((s) => formatSectionLabel(s, '', state.ui.lang)).join(' + ');
-    el.jointBannerInfo.textContent = [activeEvt.title, activeEvt.date, secLabels].filter(Boolean).join(' · ');
+    el.jointBannerInfo.textContent = [activeEvt.title, formatDmyDate(activeEvt.date), secLabels].filter(Boolean).join(' · ');
   } else {
     el.jointBannerInfo.textContent = tr('jointBannerText');
   }
@@ -1413,13 +1905,17 @@ function renderSidebar() {
   el.sidebarList.innerHTML = '';
 
   const activeEvt = isJoint ? getActiveJointEvent() : null;
-  const setlistSet = new Set(isJoint ? (activeEvt?.songIds || []) : state.setlist);
+  const normalCfg = isJoint ? null : getActiveNormalSetlistConfig();
+  const setlistSet = new Set(isJoint ? (activeEvt?.songIds || []) : normalCfg.songIds);
 
   if (state.ui.activeTab === 'setlist') {
     if (orderedSetlistSongs.length === 0) {
+      const emptyNormalHtml = state.ui.lang === 'en'
+        ? `No songs scheduled for <b>${escapeHtml(formatDmyDate(state.selectedSundayDate))}</b> yet.<br/>Switch to <b>All Songs</b> and tap <b>+ Set</b> to arrange.`
+        : `<b>${escapeHtml(formatDmyDate(state.selectedSundayDate))}</b> 还未排歌。<br/>切换到「全部歌库」点击 <b>+ 歌单</b> 即可为该日排歌。`;
       el.sidebarList.innerHTML = `
         <div style="padding: 24px 12px; text-align: center; color: var(--text-secondary); font-size: 13px; line-height:1.6;">
-          ${isJoint ? tr('emptyJointEvent') : tr('emptySetlist')}
+          ${isJoint ? tr('emptyJointEvent') : emptyNormalHtml}
         </div>`;
       return;
     }
@@ -1428,6 +1924,7 @@ function renderSidebar() {
       const item = createSongListItem(song, {
         isSetlistMode: true,
         isJoint,
+        sortMode: isJoint ? 'custom' : normalCfg.sortMode,
         index,
         total: orderedSetlistSongs.length,
         inSetlist: true
@@ -1465,6 +1962,7 @@ function renderSidebar() {
       const item = createSongListItem(song, {
         isSetlistMode: false,
         isJoint,
+        sortMode: 'custom',
         inSetlist: setlistSet.has(song.id)
       });
       el.sidebarList.appendChild(item);
@@ -1472,7 +1970,7 @@ function renderSidebar() {
   }
 }
 
-function createSongListItem(song, { isSetlistMode, isJoint, index, total, inSetlist }) {
+function createSongListItem(song, { isSetlistMode, isJoint, sortMode, index, total, inSetlist }) {
   const div = document.createElement('div');
   div.className = `song-item${song.id === state.ui.currentSongId ? ' active' : ''}`;
 
@@ -1504,7 +2002,7 @@ function createSongListItem(song, { isSetlistMode, isJoint, index, total, inSetl
 
   if (canEditSongs()) {
     if (isSetlistMode) {
-      if (isJoint || state.setlistSortMode === 'custom') {
+      if (isJoint || sortMode === 'custom') {
         const upBtn = makeMiniBtn('↑', 'Up', () => moveSetlistItem(index, -1));
         upBtn.disabled = index === 0;
         const downBtn = makeMiniBtn('↓', 'Down', () => moveSetlistItem(index, 1));
@@ -1567,7 +2065,7 @@ function renderStage() {
       ? 'Tap "+ Add Song / YouTube Import" on the left to build this section\'s songbook, or tap "🤝 Joint Worship" to access songs across all departments.'
       : state.ui.lang === 'ta'
         ? 'புதிய பாடலைச் சேர்க்க "+ பாடல் சேர்" அழுத்தவும், அல்லது அனைத்து பிரிவு பாடல்களுக்கும் "🤝 இணைந்த ஆராதனை" அழுத்தவும்.'
-        : '点击左侧「+ 新增歌曲 / YouTube导入」即可建立本部门专属歌库；如需跨部门合作或调用其他部门歌曲，请点击「🤝 进入联合敬拜」。';
+        : '点击左侧「+ 新增歌曲 / YouTube导入」即可建立本部门专属歌库；如需跨部门合作或调用其他部门歌曲，请点击左侧「🤝 进入联合敬拜」。';
     el.songTitle.textContent = emptyTitle;
     el.songMeta.textContent = '';
     el.btnBpmFlash.hidden = true;
@@ -1601,12 +2099,10 @@ function renderStage() {
     song.tempo
   ].filter(Boolean).join(' · ');
 
-  // Visual BPM Pill
   const bpmVal = parseSongBpm(song.tempo);
   el.btnBpmFlash.hidden = false;
   el.bpmText.textContent = `${bpmVal || 72} BPM`;
 
-  // Render 12 key buttons
   el.keyButtons.innerHTML = '';
   const soundingBaseIdx = getKeyIndex(soundingKey);
   const origBaseIdx = getKeyIndex(origKey);
@@ -1632,7 +2128,6 @@ function renderStage() {
     el.keyButtons.appendChild(btn);
   });
 
-  // Capo & Status Badge
   el.capoSelect.value = String(capo);
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
   const bcastPrefix = usingBroadcast
@@ -1652,7 +2147,6 @@ function renderStage() {
       : `${bcastPrefix}原调 ${origKey}（未转调）`;
   }
 
-  // Joint Worship Stage Extras (Roster + Cue Note + Multilingual Section Filter)
   const parsedLines = parseChordProForRender(song.content, displayShift, playedKey);
 
   if (isJoint && activeEvt) {
@@ -1669,7 +2163,6 @@ function renderStage() {
     el.btnEditCue.hidden = !canEdit;
     el.jointCueText.textContent = cue || (isEn ? 'No cue note yet — click Edit to add transition cue' : '暂无转场提示，点击右侧「✎ 提示」添加给乐队/同工');
 
-    // Detect multilingual tagged sections
     const foundLangs = new Set();
     for (const item of parsedLines) {
       if (item.type === 'section') {
@@ -1689,7 +2182,6 @@ function renderStage() {
     state.jointLangSectionFilter = 'ALL';
   }
 
-  // Render Chord Sheet (with optional multilingual section filter in Joint Worship Mode)
   el.chordSheet.innerHTML = '';
   const activeLangFilter = isJoint ? state.jointLangSectionFilter : 'ALL';
   let currentSecLang = null;
@@ -1697,24 +2189,18 @@ function renderStage() {
   for (const item of parsedLines) {
     if (item.type === 'section') {
       currentSecLang = detectSectionLanguage(item.label);
-      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) {
-        continue;
-      }
+      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) continue;
       const sec = document.createElement('div');
       sec.className = 'sheet-section';
       sec.textContent = item.label;
       el.chordSheet.appendChild(sec);
     } else if (item.type === 'blank') {
-      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) {
-        continue;
-      }
+      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) continue;
       const blank = document.createElement('div');
       blank.className = 'sheet-blank';
       el.chordSheet.appendChild(blank);
     } else if (item.type === 'line') {
-      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) {
-        continue;
-      }
+      if (activeLangFilter !== 'ALL' && currentSecLang && currentSecLang !== activeLangFilter) continue;
       const lineDiv = document.createElement('div');
       lineDiv.className = `sheet-line${item.hasAnyChord ? '' : ' no-chords'}`;
 
@@ -1737,7 +2223,6 @@ function renderStage() {
     }
   }
 
-  // Last-edited attribution footer
   if (song.updatedBy || song.updatedAt) {
     el.sheetAttribution.hidden = false;
     el.sheetAttribution.textContent = isEn
@@ -1751,7 +2236,7 @@ function renderStage() {
 function getActiveNavList() {
   const isJoint = state.mode === 'joint';
   const orderedSetlistIds = getOrderedSetlistSongs().map((s) => s.id);
-  const setLabel = isJoint ? tr('navEvent') : tr('navSetlist');
+  const setLabel = isJoint ? tr('navEvent') : `${formatDmyDate(state.selectedSundayDate)} · ${tr('navSetlist')}`;
 
   if (orderedSetlistIds.length > 0 && orderedSetlistIds.includes(state.ui.currentSongId)) {
     return { list: orderedSetlistIds, label: setLabel };
@@ -1805,7 +2290,7 @@ async function toggleSetlist(songId) {
   if (state.mode === 'joint') {
     const activeEvt = getActiveJointEvent();
     if (!activeEvt) {
-      showToast(state.ui.lang === 'en' ? 'Please create a Joint Event first!' : '请先新建一场联合敬拜活动！');
+      showToast(state.ui.lang === 'en' ? 'Please pick a date or create a Joint Event first!' : '请先在日历选日期或新建一场联合敬拜活动！');
       openJointEventModal(null);
       return;
     }
@@ -1837,8 +2322,9 @@ async function toggleSetlist(songId) {
     return;
   }
 
-  const nextSetlist = [...state.setlist];
-  const nextKeys = { ...state.setlistKeys };
+  const curCfg = getActiveNormalSetlistConfig();
+  const nextSetlist = [...curCfg.songIds];
+  const nextKeys = { ...curCfg.setlistKeys };
   const idx = nextSetlist.indexOf(songId);
   if (idx >= 0) {
     nextSetlist.splice(idx, 1);
@@ -1847,19 +2333,20 @@ async function toggleSetlist(songId) {
     nextSetlist.push(songId);
   }
   try {
-    await saveSetlistConfigToCloud(
-      state.activeSection,
-      { songIds: nextSetlist, setlistKeys: nextKeys, sortMode: state.setlistSortMode },
-      state.user.email
-    );
+    await saveCurrentNormalSetlist({
+      songIds: nextSetlist,
+      setlistKeys: nextKeys,
+      sortMode: curCfg.sortMode
+    });
+    const dmy = formatDmyDate(state.selectedSundayDate);
     showToast(
       idx >= 0
-        ? (state.ui.lang === 'en' ? 'Removed from weekly setlist' : '已从本部门本周歌单移除')
-        : (state.ui.lang === 'en' ? 'Added to weekly setlist' : '已加入本部门本周歌单（本部门同步）')
+        ? (state.ui.lang === 'en' ? `Removed from ${dmy} setlist` : `已从 ${dmy} 歌单移除`)
+        : (state.ui.lang === 'en' ? `Added to ${dmy} setlist` : `已加入 ${dmy} 主日歌单（已同步）`)
     );
   } catch (err) {
     console.error(err);
-    showToast('更新本周歌单失败，请检查权限');
+    showToast('更新主日歌单失败，请检查权限');
   }
 }
 
@@ -1878,11 +2365,12 @@ async function moveSetlistItem(index, delta) {
       if (!activeEvt) return;
       await saveJointEventToCloud({ ...activeEvt, songIds: validIds }, state.user.email);
     } else {
-      await saveSetlistConfigToCloud(
-        state.activeSection,
-        { songIds: validIds, setlistKeys: state.setlistKeys, sortMode: 'custom' },
-        state.user.email
-      );
+      const curCfg = getActiveNormalSetlistConfig();
+      await saveCurrentNormalSetlist({
+        songIds: validIds,
+        setlistKeys: curCfg.setlistKeys,
+        sortMode: 'custom'
+      });
     }
   } catch (err) {
     console.error(err);
@@ -1902,15 +2390,16 @@ async function deleteSong(songId) {
   try {
     const editorLabel = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
     await softDeleteSongInCloud(song, editorLabel);
-    const nextSetlist = state.setlist.filter((id) => id !== songId);
-    if (nextSetlist.length !== state.setlist.length) {
-      const nextKeys = { ...state.setlistKeys };
+    const curCfg = getActiveNormalSetlistConfig();
+    const nextSetlist = curCfg.songIds.filter((id) => id !== songId);
+    if (nextSetlist.length !== curCfg.songIds.length) {
+      const nextKeys = { ...curCfg.setlistKeys };
       delete nextKeys[songId];
-      await saveSetlistConfigToCloud(
-        state.activeSection,
-        { songIds: nextSetlist, setlistKeys: nextKeys, sortMode: state.setlistSortMode },
-        state.user.email
-      );
+      await saveCurrentNormalSetlist({
+        songIds: nextSetlist,
+        setlistKeys: nextKeys,
+        sortMode: curCfg.sortMode
+      });
     }
     showToast(state.ui.lang === 'en' ? `Moved "${song.title}" to Trash` : `已将《${song.title}》移入回收站`);
   } catch (err) {
@@ -1965,8 +2454,8 @@ function closeSongModal() {
   el.songModal.hidden = true;
 }
 
-// Modal: Joint Worship Event Create / Edit / Delete
-function openJointEventModal(evt = null) {
+// Modal: Joint Worship Event Create / Edit (NO direct delete inside — delete only happens on Exit by authorized role!)
+function openJointEventModal(evt = null, presetDate = '') {
   if (!requireEditPermission()) return;
   el.jointEventModal.hidden = false;
 
@@ -1980,17 +2469,16 @@ function openJointEventModal(evt = null) {
     document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
       cb.checked = secSet.has(cb.value);
     });
-    el.btnDeleteJointEvent.hidden = !canDeleteJointEvent();
   } else {
+    const defaultDate = presetDate || getUpcomingSundayIso();
     el.jointEventModalTitle.textContent = state.ui.lang === 'en' ? 'New Joint Worship Event' : '新建联合敬拜活动';
     el.editJointEventId.value = '';
-    el.inputEventTitle.value = '';
-    el.inputEventDate.value = new Date().toISOString().slice(0, 10);
+    el.inputEventTitle.value = presetDate ? `KAOG 联合敬拜 (${formatDmyDate(presetDate)})` : '';
+    el.inputEventDate.value = defaultDate;
     el.inputEventRoster.value = '';
     document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
       cb.checked = true;
     });
-    el.btnDeleteJointEvent.hidden = true;
   }
   el.inputEventTitle.focus();
 }
@@ -1999,18 +2487,37 @@ function closeJointEventModal() {
   el.jointEventModal.hidden = true;
 }
 
-function openEventShareModal() {
-  const evt = getActiveJointEvent();
-  if (!evt) return;
+// Shared QR Code Modal — Supports BOTH Normal Sunday Setlist AND Joint Worship Event!
+function openShareQrModal(kind) {
   const base = (location.protocol.startsWith('http') && !location.hostname.includes('localhost'))
     ? `${location.origin}${location.pathname}`
     : PUBLIC_APP_URL;
-  const shareUrl = `${base}?jointEvent=${encodeURIComponent(evt.id)}`;
+
+  let shareUrl = base;
+  if (kind === 'joint') {
+    const evt = getActiveJointEvent();
+    if (!evt) {
+      showToast('请先新建一场联合活动');
+      return;
+    }
+    shareUrl = `${base}?jointEvent=${encodeURIComponent(evt.id)}`;
+    el.eventShareTitle.textContent = state.ui.lang === 'en' ? '📱 Joint Event QR Code' : '📱 联合敬拜活动二维码';
+    el.eventShareDesc.textContent = state.ui.lang === 'en'
+      ? `Share this QR code for "${evt.title}" (${formatDmyDate(evt.date)}) — musicians & singers scan, sign in with Google, and go straight to this Joint Event:`
+      : `伴唱与跨部门乐手扫码登录 Google 后，将直接进入「${evt.title}」（${formatDmyDate(evt.date)}）联合敬拜歌单：`;
+  } else {
+    const dmy = formatDmyDate(state.selectedSundayDate);
+    shareUrl = `${base}?section=${encodeURIComponent(state.activeSection)}&date=${encodeURIComponent(state.selectedSundayDate)}`;
+    el.eventShareTitle.textContent = state.ui.lang === 'en'
+      ? `📱 Sunday Setlist QR (${dmy})`
+      : `📱 主日歌单二维码（${dmy}）`;
+    el.eventShareDesc.textContent = state.ui.lang === 'en'
+      ? `Backing vocalists & musicians scan this QR code, sign in with Google, and immediately open the arranged setlist for ${dmy}:`
+      : `伴唱与乐手扫码登录 Google 后，将直接看到领唱已排好的 ${dmy} 主日歌单与定调：`;
+  }
+
   el.eventShareUrl.value = shareUrl;
   el.eventQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(shareUrl)}`;
-  el.eventShareDesc.textContent = state.ui.lang === 'en'
-    ? `Share this QR code or link for "${evt.title}" — musicians & guest team members open straight into this Joint Event after Google Sign-In:`
-    : `将此二维码或链接分享给跨部门或客座同工，扫码登录 Google 后将直接进入「${evt.title}」联合敬拜歌单：`;
   el.eventShareModal.hidden = false;
 }
 
@@ -2059,7 +2566,7 @@ async function triggerPdfDownload(includeChords) {
     const activeEvt = isJoint ? getActiveJointEvent() : null;
     const headerLabel = isJoint && activeEvt
       ? `KAOG 联合敬拜 · ${activeEvt.title}`
-      : `${getBrandTitleForCurrentContext()} · ${includeChords ? '敬拜团和弦谱' : '敬拜歌词谱'}`;
+      : `${getBrandTitleForCurrentContext()} · ${formatDmyDate(state.selectedSundayDate)}`;
     const cueNote = isJoint && activeEvt ? (activeEvt.cueNotes?.[song.id] || '') : '';
     const enrichedSong = { ...song, title: getDisplaySongTitle(song) };
 
@@ -2110,7 +2617,7 @@ async function triggerSetlistBundlePdf(includeChords) {
     const activeEvt = isJoint ? getActiveJointEvent() : null;
     const bundleLabel = isJoint && activeEvt
       ? `KAOG联合敬拜-${activeEvt.title}`
-      : `${getBrandTitleForCurrentContext()}-本周歌单`;
+      : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
 
     const configs = setlistSongs.map((s) => {
       const keys = getEffectiveSongKeys(s);
@@ -2124,7 +2631,7 @@ async function triggerSetlistBundlePdf(includeChords) {
         displayShift: keys.displayShift,
         headerLabel: isJoint && activeEvt
           ? `KAOG 联合敬拜 · ${activeEvt.title}`
-          : `${getBrandTitleForCurrentContext()} · ${includeChords ? '敬拜团和弦谱' : '敬拜歌词谱'}`,
+          : `${getBrandTitleForCurrentContext()} · ${formatDmyDate(state.selectedSundayDate)}`,
         cueNote: isJoint && activeEvt ? (activeEvt.cueNotes?.[s.id] || '') : ''
       };
     });
@@ -2139,7 +2646,7 @@ async function triggerSetlistBundlePdf(includeChords) {
       logPdfDownloadToCloud({
         user: state.user,
         profile: state.myProfile,
-        song: { id: isJoint ? (activeEvt?.id || 'joint-bundle') : 'setlist-bundle', title: `${bundleLabel} (${info.pageCount}首)` },
+        song: { id: isJoint ? (activeEvt?.id || 'joint-bundle') : `setlist-${state.selectedSundayDate}`, title: `${bundleLabel} (${info.pageCount}首)` },
         includeChords,
         keyLabel: includeChords ? '歌单含和弦' : '歌单纯歌词'
       }).catch(() => {});
@@ -2150,13 +2657,10 @@ async function triggerSetlistBundlePdf(includeChords) {
   }
 }
 
-// --- CSV / Excel Export Helper ---
 function exportRowsToCsv(filename, headers, rows) {
   const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
   const csvLines = [headers.map(escapeCell).join(',')];
-  for (const row of rows) {
-    csvLines.push(row.map(escapeCell).join(','));
-  }
+  for (const row of rows) csvLines.push(row.map(escapeCell).join(','));
   const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2212,14 +2716,11 @@ function renderRequestEditModal() {
   }
 }
 
-// Modal: Admin Center (Super Admin sees all 4 tabs; Section Leader sees Tab 1 scoped to their department)
+// Modal: Admin Center
 function openAdminModal(initialTab = null) {
   if (!canOpenAdminPanel()) return;
-  if (!state.isAdmin) {
-    state.adminActiveTab = 'approvals';
-  } else if (initialTab) {
-    state.adminActiveTab = initialTab;
-  }
+  if (!state.isAdmin) state.adminActiveTab = 'approvals';
+  else if (initialTab) state.adminActiveTab = initialTab;
   renderAdminModal();
   el.adminModal.hidden = false;
 }
@@ -2340,29 +2841,35 @@ function renderAdminApprovalsTab(pending) {
     for (const ed of editors) {
       const cachedSec = state.userSectionCache[ed.uid]?.section || '';
       const secTag = cachedSec ? `<span class="section-tag">${escapeHtml(formatSectionLabel(cachedSec, '', 'zh'))}</span>` : '';
-      const leaderTag = ed.role === 'section_leader' && ed.leaderSection
-        ? `<span class="section-tag" style="color:var(--chord-color);">⭐ ${escapeHtml(formatSectionLabel(ed.leaderSection, '', 'zh'))}组长</span>`
-        : '';
+      let roleTag = '';
+      if (ed.role === 'joint_director') {
+        roleTag = `<span class="section-tag" style="color:var(--chord-color);">🎖 联合敬拜负责人</span>`;
+      } else if (ed.role === 'section_leader' && ed.leaderSection) {
+        roleTag = `<span class="section-tag" style="color:var(--chord-color);">⭐ ${escapeHtml(formatSectionLabel(ed.leaderSection, '', 'zh'))}组长</span>`;
+      }
 
       const card = document.createElement('div');
       card.className = 'admin-item';
       card.innerHTML = `
         <div class="admin-item-info">
-          <div class="admin-item-name">${escapeHtml(ed.displayName || ed.email)} ${secTag} ${leaderTag}</div>
+          <div class="admin-item-name">${escapeHtml(ed.displayName || ed.email)} ${secTag} ${roleTag}</div>
           <div class="admin-item-sub">${escapeHtml(ed.email)}</div>
         </div>
         <div class="admin-item-actions"></div>
       `;
       const actions = card.querySelector('.admin-item-actions');
 
-      // Super Admin can appoint/change Section Leader tier!
       if (superAdmin) {
         const roleSelect = document.createElement('select');
         roleSelect.className = 'leader-role-select';
-        roleSelect.title = '指派部门组长或普通编辑';
-        const curVal = ed.role === 'section_leader' && ed.leaderSection ? `leader:${ed.leaderSection}` : 'editor';
+        roleSelect.title = '指派职务（普通编辑 / 部门组长 / 联合敬拜负责人）';
+        const curVal =
+          ed.role === 'joint_director' ? 'joint_director' :
+          (ed.role === 'section_leader' && ed.leaderSection) ? `leader:${ed.leaderSection}` :
+          'editor';
         roleSelect.innerHTML = `
           <option value="editor"${curVal === 'editor' ? ' selected' : ''}>普通编辑</option>
+          <option value="joint_director"${curVal === 'joint_director' ? ' selected' : ''}>🎖 联合敬拜负责人（可退出删除/恢复）</option>
           <option value="leader:Chinese"${curVal === 'leader:Chinese' ? ' selected' : ''}>⭐ 中文部组长</option>
           <option value="leader:English"${curVal === 'leader:English' ? ' selected' : ''}>⭐ 英文部组长</option>
           <option value="leader:Tamil"${curVal === 'leader:Tamil' ? ' selected' : ''}>⭐ 淡米尔部组长</option>
@@ -2370,7 +2877,10 @@ function renderAdminApprovalsTab(pending) {
         roleSelect.addEventListener('change', async () => {
           const val = roleSelect.value;
           try {
-            if (val.startsWith('leader:')) {
+            if (val === 'joint_director') {
+              await adminSetEditorRole(ed, 'joint_director', '');
+              showToast(`已指派 ${ed.displayName || ed.email} 为「联合敬拜负责人」`);
+            } else if (val.startsWith('leader:')) {
               const sec = val.split(':')[1];
               await adminSetEditorRole(ed, 'section_leader', sec);
               showToast(`已指派 ${ed.displayName || ed.email} 为${formatSectionLabel(sec, '', 'zh')}组长`);
@@ -2386,8 +2896,7 @@ function renderAdminApprovalsTab(pending) {
         actions.append(roleSelect);
       }
 
-      // Section Leaders cannot revoke other Section Leaders (enforced by Firestore rules too!)
-      if (superAdmin || ed.role !== 'section_leader') {
+      if (superAdmin || (ed.role !== 'section_leader' && ed.role !== 'joint_director')) {
         const btnRevoke = document.createElement('button');
         btnRevoke.type = 'button';
         btnRevoke.className = 'btn btn-danger';
@@ -2612,7 +3121,6 @@ function renderAdminTrashTab() {
   }
 }
 
-// Consume saved Gmail deep-link review params
 async function handlePendingGmailReview() {
   let saved = null;
   try {
@@ -2669,7 +3177,6 @@ function closeGmailReviewModal() {
 
 // --- Event Listeners ---
 function bindEvents() {
-  // Google Sign-In
   el.btnGoogleLogin.addEventListener('click', async () => {
     el.btnGoogleLogin.disabled = true;
     el.authError.hidden = true;
@@ -2692,21 +3199,17 @@ function bindEvents() {
     }
   });
 
-  // Post-Login 3-Language Choice Gate (Chinese | English | Tamil)
   async function selectInitialLanguage(lang) {
     state.ui.lang = lang;
     safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
     saveUiPrefs();
     applySingleLanguageToGates();
-    if (state.user) {
-      await continuePostLanguageSignIn(state.user);
-    }
+    if (state.user) await continuePostLanguageSignIn(state.user);
   }
   el.btnChooseZh.addEventListener('click', () => selectInitialLanguage('zh'));
   el.btnChooseEn.addEventListener('click', () => selectInitialLanguage('en'));
   el.btnChooseTa.addEventListener('click', () => selectInitialLanguage('ta'));
 
-  // Header Single-Language Switcher (cycles zh -> en -> ta -> zh)
   el.btnLangToggle.addEventListener('click', () => {
     const order = ['zh', 'en', 'ta'];
     const nextIdx = (order.indexOf(state.ui.lang) + 1) % order.length;
@@ -2719,35 +3222,142 @@ function bindEvents() {
     showToast(labelMap[state.ui.lang]);
   });
 
-  // Dedicated Joint Worship Portal Enter / Exit Buttons
+  // Dedicated Joint Worship Portal Enter (with minimalist glow logo intro!) / Exit (with role-restricted delete+backup!)
   el.btnToggleJointMode.addEventListener('click', () => {
-    setAppMode(state.mode === 'joint' ? 'normal' : 'joint');
-    showToast(
-      state.mode === 'joint'
-        ? (state.ui.lang === 'en' ? 'Entered Joint Worship Hub' : '已进入「联合敬拜中心」')
-        : (state.ui.lang === 'en' ? 'Returned to Normal Section Worship' : `已退出联合敬拜，回到${getBrandTitleForCurrentContext()}`)
-    );
+    if (state.mode === 'joint') {
+      requestExitJointMode();
+    } else {
+      if (window.innerWidth <= 900) closeSidebar();
+      setAppMode('joint', { withIntro: true });
+    }
   });
 
-  el.btnExitJointBanner.addEventListener('click', () => {
+  el.btnExitJointBanner.addEventListener('click', requestExitJointMode);
+
+  // Joint Exit Confirmation Modal actions
+  el.btnCloseJointExit.addEventListener('click', () => { el.jointExitModal.hidden = true; });
+  el.jointExitModal.addEventListener('click', (e) => {
+    if (e.target === el.jointExitModal) el.jointExitModal.hidden = true;
+  });
+  el.btnExitKeepEvent.addEventListener('click', () => {
+    el.jointExitModal.hidden = true;
     setAppMode('normal');
-    showToast(state.ui.lang === 'en' ? 'Returned to Normal Section Worship' : `已退出联合敬拜，回到${getBrandTitleForCurrentContext()}`);
+    showToast(state.ui.lang === 'en' ? 'Exited Joint Worship (Setlist kept safely)' : '已退出联合敬拜（歌单已安全保留）');
+  });
+  el.btnExitArchiveEvent.addEventListener('click', async () => {
+    const evt = getActiveJointEvent();
+    if (!evt || !canArchiveJointEvents()) return;
+    el.btnExitArchiveEvent.disabled = true;
+    try {
+      const actor = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
+      await archiveJointEventAsBackup(evt, actor);
+      el.jointExitModal.hidden = true;
+      state.activeJointEventId = null;
+      setAppMode('normal');
+      const dmy = formatDmyDate(evt.date || toIsoDate(new Date()));
+      showToast(
+        state.ui.lang === 'en'
+          ? `Deleted & backed up "${evt.title}" (${dmy}). Re-enter Joint Worship anytime to restore.`
+          : `已删除并自动备份 ${dmy} 歌单（如误点，重新进入联合敬拜即可一键恢复）`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('归档备份失败，请检查权限或重试');
+    } finally {
+      el.btnExitArchiveEvent.disabled = false;
+    }
   });
 
-  // Joint Worship Event Controls
+  // Joint Re-Entry Backup Restore Modal actions
+  el.btnCloseJointRestore.addEventListener('click', () => { el.jointRestoreModal.hidden = true; });
+  el.jointRestoreModal.addEventListener('click', (e) => {
+    if (e.target === el.jointRestoreModal) el.jointRestoreModal.hidden = true;
+  });
+  el.btnConfirmRestoreEvent.addEventListener('click', async () => {
+    const evt = state.pendingRestoreEvent;
+    if (!evt) return;
+    el.btnConfirmRestoreEvent.disabled = true;
+    try {
+      const actor = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
+      await restoreArchivedJointEvent(evt, actor);
+      state.activeJointEventId = evt.id;
+      state.pendingRestoreEvent = null;
+      el.jointRestoreModal.hidden = true;
+      const dmy = formatDmyDate(evt.date || toIsoDate(new Date()));
+      showToast(
+        state.ui.lang === 'en'
+          ? `♻️ Restored ${dmy} Joint Worship setlist!`
+          : `♻️ 已成功恢复 ${dmy} 的联合敬拜歌单！`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('恢复歌单失败，请重试');
+    } finally {
+      el.btnConfirmRestoreEvent.disabled = false;
+    }
+  });
+  el.btnDismissRestoreEvent.addEventListener('click', async () => {
+    const evt = state.pendingRestoreEvent;
+    el.jointRestoreModal.hidden = true;
+    state.pendingRestoreEvent = null;
+    if (!evt) return;
+    try {
+      const actor = state.myProfile?.name ? `${state.myProfile.name} (${state.user.email})` : state.user.email;
+      await dismissArchivedJointEventPrompt(evt, actor);
+    } catch {}
+  });
+
+  // Normal Sunday Calendar & QR Share Buttons
+  el.btnOpenNormalCalendar.addEventListener('click', () => openCalendarModal('normal'));
+  el.btnShareNormalQr.addEventListener('click', () => openShareQrModal('normal'));
+
+  // Joint Worship Calendar & Event Controls
+  el.btnOpenJointCalendar.addEventListener('click', () => openCalendarModal('joint'));
   el.jointEventSelect.addEventListener('change', (e) => {
     state.activeJointEventId = e.target.value || null;
     const evtSongs = getOrderedSetlistSongs();
     state.ui.currentSongId = evtSongs[0]?.id || state.ui.currentSongId;
     renderAll();
   });
-
   el.btnNewJointEvent.addEventListener('click', () => openJointEventModal(null));
   el.btnEditJointEvent.addEventListener('click', () => {
     const evt = getActiveJointEvent();
     if (evt) openJointEventModal(evt);
   });
-  el.btnShareJointEvent.addEventListener('click', openEventShareModal);
+  el.btnShareJointEvent.addEventListener('click', () => openShareQrModal('joint'));
+
+  // Interactive Calendar Modal navigation
+  el.btnCloseCalendarModal.addEventListener('click', closeCalendarModal);
+  el.calendarModal.addEventListener('click', (e) => {
+    if (e.target === el.calendarModal) closeCalendarModal();
+  });
+  el.btnCalPrevMonth.addEventListener('click', () => {
+    state.calendarViewMonth--;
+    if (state.calendarViewMonth < 0) {
+      state.calendarViewMonth = 11;
+      state.calendarViewYear--;
+    }
+    renderCalendarModal();
+  });
+  el.btnCalNextMonth.addEventListener('click', () => {
+    state.calendarViewMonth++;
+    if (state.calendarViewMonth > 11) {
+      state.calendarViewMonth = 0;
+      state.calendarViewYear++;
+    }
+    renderCalendarModal();
+  });
+  el.btnCalThisSunday.addEventListener('click', () => {
+    const sunIso = getUpcomingSundayIso();
+    const parts = sunIso.split('-');
+    state.calendarViewYear = parseInt(parts[0], 10);
+    state.calendarViewMonth = parseInt(parts[1], 10) - 1;
+    if (state.calendarContext === 'normal') {
+      handleCalendarDatePicked(sunIso, null);
+    } else {
+      renderCalendarModal();
+    }
+  });
 
   // Joint Worship Cross-Department Song Filter Pills
   document.querySelectorAll('#joint-dept-filter .dept-pill').forEach((btn) => {
@@ -2782,7 +3392,6 @@ function bindEvents() {
     }
   });
 
-  // Joint Worship Multilingual Section Filter Buttons
   document.querySelectorAll('#joint-lang-filter button').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.jointLangSectionFilter = btn.dataset.seclang || 'ALL';
@@ -2790,7 +3399,7 @@ function bindEvents() {
     });
   });
 
-  // Joint Event Create / Edit / Delete Modal Events
+  // Joint Event Create / Edit Modal
   el.btnCloseJointModal.addEventListener('click', closeJointEventModal);
   el.btnCancelJointModal.addEventListener('click', closeJointEventModal);
   el.jointEventModal.addEventListener('click', (e) => {
@@ -2813,6 +3422,7 @@ function bindEvents() {
     try {
       await saveJointEventToCloud(
         {
+          ...(existingEvt || {}),
           id,
           title,
           date,
@@ -2835,23 +3445,7 @@ function bindEvents() {
     }
   });
 
-  el.btnDeleteJointEvent.addEventListener('click', async () => {
-    const id = el.editJointEventId.value;
-    if (!id || !canDeleteJointEvent()) return;
-    const evt = state.jointEvents.find((ev) => ev.id === id);
-    if (!confirm(`确定删除联合活动「${evt?.title || id}」吗？（不会删除任何歌曲本身）`)) return;
-    try {
-      await deleteJointEventFromCloud(id);
-      if (state.activeJointEventId === id) state.activeJointEventId = null;
-      closeJointEventModal();
-      showToast('已删除该联合活动');
-    } catch (err) {
-      console.error(err);
-      showToast('删除活动失败，请检查权限');
-    }
-  });
-
-  // Event QR Share Modal
+  // Shared QR Modal copy & close
   el.btnCloseShareModal.addEventListener('click', closeEventShareModal);
   el.eventShareModal.addEventListener('click', (e) => {
     if (e.target === el.eventShareModal) closeEventShareModal();
@@ -2860,11 +3454,11 @@ function bindEvents() {
     const url = el.eventShareUrl.value;
     try {
       await navigator.clipboard.writeText(url);
-      showToast(state.ui.lang === 'en' ? 'Event link copied!' : '联合活动链接已复制！');
+      showToast(state.ui.lang === 'en' ? 'Link copied!' : '专属链接已复制！');
     } catch {
       el.eventShareUrl.select();
       document.execCommand('copy');
-      showToast('联合活动链接已复制！');
+      showToast('专属链接已复制！');
     }
   });
 
@@ -2983,20 +3577,22 @@ function bindEvents() {
   // Setlist Sort Mode Toggle (Normal Mode only)
   el.btnSetlistSortMode.addEventListener('click', async () => {
     if (state.mode === 'joint') return;
-    const nextMode = state.setlistSortMode === 'alpha' ? 'custom' : 'alpha';
-    state.setlistSortMode = nextMode;
+    const curCfg = getActiveNormalSetlistConfig();
+    const nextMode = curCfg.sortMode === 'alpha' ? 'custom' : 'alpha';
+    if (canEditSongs()) {
+      try {
+        await saveCurrentNormalSetlist({
+          songIds: curCfg.songIds,
+          setlistKeys: curCfg.setlistKeys,
+          sortMode: nextMode
+        });
+      } catch {}
+    } else {
+      state.legacySetlistSortMode = nextMode;
+    }
     applyUiPreferences();
     renderSidebar();
     renderNavigation();
-    if (canEditSongs()) {
-      try {
-        await saveSetlistConfigToCloud(
-          state.activeSection,
-          { songIds: state.setlist, setlistKeys: state.setlistKeys, sortMode: nextMode },
-          state.user.email
-        );
-      } catch {}
-    }
     showToast(
       nextMode === 'alpha'
         ? (state.ui.lang === 'en' ? 'Setlist: Auto Sort' : '本周歌单：已切换为字数拼音排序')
@@ -3006,7 +3602,7 @@ function bindEvents() {
 
   el.btnBundlePdf.addEventListener('click', () => openPdfModal());
 
-  // Broadcast Sunday Key (Normal Mode) OR Event Key (Joint Worship Mode)
+  // Broadcast Sunday Key (Normal Mode — scoped to selectedSundayDate!) OR Event Key (Joint Worship Mode)
   el.btnBroadcastKey.addEventListener('click', async () => {
     if (!requireEditPermission()) return;
     const song = getCurrentSong();
@@ -3033,20 +3629,22 @@ function bindEvents() {
       return;
     }
 
-    const nextKeys = { ...state.setlistKeys, [song.id]: keys.soundingKey };
-    const nextSetlist = state.setlist.includes(song.id) ? state.setlist : [...state.setlist, song.id];
+    const curCfg = getActiveNormalSetlistConfig();
+    const nextKeys = { ...curCfg.setlistKeys, [song.id]: keys.soundingKey };
+    const nextSetlist = curCfg.songIds.includes(song.id) ? curCfg.songIds : [...curCfg.songIds, song.id];
     try {
-      await saveSetlistConfigToCloud(
-        state.activeSection,
-        { songIds: nextSetlist, setlistKeys: nextKeys, sortMode: state.setlistSortMode },
-        state.user.email
-      );
+      await saveCurrentNormalSetlist({
+        songIds: nextSetlist,
+        setlistKeys: nextKeys,
+        sortMode: curCfg.sortMode
+      });
       getSongPref(song.id).transpose = null;
       saveSongPrefs();
+      const dmy = formatDmyDate(state.selectedSundayDate);
       showToast(
         state.ui.lang === 'en'
-          ? `📢 Broadcast Sunday Key: ${keys.soundingKey} for "${song.title}"`
-          : `📢 已广播本部门主日定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`
+          ? `📢 Broadcast Key ${keys.soundingKey} for "${song.title}" (${dmy})`
+          : `📢 已广播 ${dmy} 主日定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`
       );
     } catch (err) {
       console.error(err);
@@ -3054,7 +3652,7 @@ function bindEvents() {
     }
   });
 
-  // Stage Tools: Wake Lock, Auto-Scroll, Silent Visual BPM
+  // Stage Tools
   el.btnWakeLock.addEventListener('click', () => {
     if (state.wakeLockEnabled) releaseWakeLock();
     else acquireWakeLock();
@@ -3154,9 +3752,7 @@ function bindEvents() {
         if (p.title) el.inputTitle.value = p.title;
         if (p.artist) el.inputArtist.value = p.artist;
         if (p.originalKey) el.inputKey.value = p.originalKey;
-        if (p.content && !el.inputContent.value.trim()) {
-          el.inputContent.value = p.content;
-        }
+        if (p.content && !el.inputContent.value.trim()) el.inputContent.value = p.content;
         const searchLinkHtml = `<a href="${escapeHtml(result.chordSearchUrl)}" target="_blank" rel="noopener noreferrer">🔍 查看网上歌词与和弦谱</a>`;
         el.youtubeImportStatus.innerHTML =
           `ℹ️ 网上公共歌词库暂未找到 <strong>《${escapeHtml(p.title)}》</strong>，已为您自动填入歌名、歌手与模板；可点 ${searchLinkHtml} 复制粘贴到下方智能转换！`;
@@ -3171,7 +3767,7 @@ function bindEvents() {
     }
   });
 
-  // Admin Center Controls, Test Email & CSV Exports
+  // Admin Center Controls
   el.btnRequestEditSidebar.addEventListener('click', openRequestEditModal);
   el.btnOpenAdmin.addEventListener('click', () => openAdminModal());
   el.btnOpenAdminSidebar.addEventListener('click', () => openAdminModal());
@@ -3277,7 +3873,7 @@ function bindEvents() {
     }
   });
 
-  // Gmail quick review modal actions
+  // Gmail review modal actions
   el.btnCloseGmailReview.addEventListener('click', closeGmailReviewModal);
   el.gmailReviewModal.addEventListener('click', (e) => {
     if (e.target === el.gmailReviewModal) closeGmailReviewModal();
@@ -3313,18 +3909,19 @@ function bindEvents() {
 
   el.btnResetDefaults.addEventListener('click', async () => {
     if (!state.isAdmin) return;
-    if (!confirm(`确定将内置的 ${DEFAULT_SONGS.length} 首中文部示例歌曲同步恢复到云端吗？（自建歌曲将保留）`)) return;
+    if (!confirm(`确定将内置的 ${DEFAULT_SONGS.length} 首示例歌曲同步恢复到云端吗？（自建歌曲将保留）`)) return;
     try {
       for (const def of DEFAULT_SONGS) {
         await saveSongToCloud({ ...def, section: 'Chinese' }, state.user.email);
       }
-      const mergedSetlist = [...new Set([...state.setlist, ...DEFAULT_SETLIST_IDS])];
-      await saveSetlistConfigToCloud(
-        'Chinese',
-        { songIds: mergedSetlist, setlistKeys: state.setlistKeys, sortMode: state.setlistSortMode },
-        state.user.email
-      );
-      showToast(`已恢复中文部默认 ${DEFAULT_SONGS.length} 首示例歌曲至云端`);
+      const curCfg = getActiveNormalSetlistConfig();
+      const mergedSetlist = [...new Set([...curCfg.songIds, ...DEFAULT_SETLIST_IDS])];
+      await saveCurrentNormalSetlist({
+        songIds: mergedSetlist,
+        setlistKeys: curCfg.setlistKeys,
+        sortMode: curCfg.sortMode
+      });
+      showToast(`已恢复默认 ${DEFAULT_SONGS.length} 首示例歌曲至云端`);
     } catch (err) {
       console.error(err);
       showToast('恢复失败，请重试');
@@ -3463,7 +4060,9 @@ function bindEvents() {
     const artist = el.inputArtist.value.trim();
     const originalKey = el.inputKey.value;
     const tempo = el.inputTempo.value.trim();
-    const section = el.inputSongSection.value || (state.mode === 'joint' ? 'Joint' : state.activeSection);
+    const section = state.mode === 'joint'
+      ? (el.inputSongSection.value || 'Joint')
+      : (el.editSongId.value ? (el.inputSongSection.value || state.activeSection) : state.activeSection);
     const content = el.inputContent.value.trim();
 
     if (!title || !content) return;
@@ -3482,7 +4081,7 @@ function bindEvents() {
       showToast(
         el.editSongId.value
           ? (state.ui.lang === 'en' ? `Updated "${title}"` : `已更新《${title}》（云端已同步）`)
-          : (state.ui.lang === 'en' ? `Added "${title}"` : `已新增《${title}》至${formatSectionLabel(section, '', 'zh')}`)
+          : (state.ui.lang === 'en' ? `Added "${title}"` : `已新增《${title}》（云端已同步）`)
       );
     } catch (err) {
       console.error(err);
@@ -3500,7 +4099,10 @@ function bindEvents() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (e.key === 'Escape') {
-      if (!el.eventShareModal.hidden) closeEventShareModal();
+      if (!el.jointRestoreModal.hidden) el.jointRestoreModal.hidden = true;
+      else if (!el.jointExitModal.hidden) el.jointExitModal.hidden = true;
+      else if (!el.calendarModal.hidden) closeCalendarModal();
+      else if (!el.eventShareModal.hidden) closeEventShareModal();
       else if (!el.jointEventModal.hidden) closeJointEventModal();
       else if (!el.gmailReviewModal.hidden) closeGmailReviewModal();
       else if (!el.adminModal.hidden) closeAdminModal();
@@ -3536,11 +4138,8 @@ async function init() {
   await consumeRedirectLogin();
 
   subscribeAuth((user) => {
-    if (user) {
-      handleSignedInUser(user);
-    } else {
-      showSignedOutGate();
-    }
+    if (user) handleSignedInUser(user);
+    else showSignedOutGate();
   });
 }
 
