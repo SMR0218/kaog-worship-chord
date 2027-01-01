@@ -1,5 +1,5 @@
 import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=21';
-import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=24';
+import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=25';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -15,7 +15,7 @@ import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
   enrichChineseTitleWithEnglish
-} from './youtube.js';
+} from './youtube.js?v=25';
 import {
   ADMIN_EMAIL,
   PUBLIC_APP_URL,
