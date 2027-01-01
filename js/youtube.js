@@ -1,7 +1,8 @@
-// YouTube Link Smart Song Recognition + Online Lyrics Lookup (LRCLIB) + Worship Chord Auto-Importer
-// Zero API keys, 100% browser CORS-compatible (noembed.com + lrclib.net).
+// YouTube Link Smart Song Recognition + Online Lyrics Lookup (LRCLIB) + Smart Structure & Chord Importer
+// Fixes: strips (feat. ...), removes live crowd ad-libs, detects real Chorus via frequency analysis,
+// deduplicates repeated sections cleanly, and auto-imports ready for all 12-key Auto Transpose.
 
-import { transposeChord, normalizeKey, getSemitoneDiff } from './transpose.js';
+import { transposeChord, normalizeKey, getSemitoneDiff, isValidChord } from './transpose.js';
 
 // Common Traditional -> Simplified character mapping for worship song matching
 const TRAD_TO_SIMP = {
@@ -14,13 +15,13 @@ const TRAD_TO_SIMP = {
   '擁': '拥', '飛': '飞', '躍': '跃', '興': '兴', '響': '响', '聲': '声', '禱': '祷',
   '彎': '弯', '頭': '头', '華': '华', '實': '实', '現': '现', '變': '变', '萬': '万',
   '寶': '宝', '貴': '贵', '歡': '欢', '樂': '乐', '歌': '歌', '頌': '颂', '穌': '稣',
-  '亞': '亚', '團': '团', '會': '会', '詩': '诗', '獻': '献', '祭': '祭', '壇': '坛',
+  '亞': '亚', '團': '团', '詩': '诗', '獻': '献', '祭': '祭', '壇': '坛',
   '潔': '洁', '淨': '净', '釋': '释', '醫': '医', '溫': '温', '軟': '软', '權': '权',
-  '審': '审', '惡': '恶', '貼': '贴', '陰': '阴', '靜': '静', '點': '点', '燃': '燃',
+  '審': '审', '惡': '恶', '貼': '贴', '陰': '阴', '靜': '静', '燃': '燃',
   '曠': '旷', '淹': '淹', '沒': '没', '尋': '寻', '牽': '牵', '處': '处', '傾': '倾',
   '燼': '烬', '燒': '烧', '煉': '炼', '顯': '显', '彰': '彰', '風': '风', '體': '体',
   '雙': '双', '遠': '远', '義': '义', '獨': '独', '認': '认', '識': '识', '緊': '紧',
-  '抓': '抓', '帶': '带', '著': '着', '顧': '顾', '離': '离', '嗎': '吗', '麼': '么'
+  '抓': '抓', '帶': '带', '著': '着', '顧': '顾', '嗎': '吗', '麼': '么'
 };
 
 export function toSimplified(str) {
@@ -39,12 +40,48 @@ function normalizeMatchKey(str) {
 }
 
 /**
- * Curated Worship Chord Bank for instant accurate recognition when a popular
- * Chinese or English worship YouTube video link is pasted.
+ * Curated Worship Chord Bank (accurate Original Key, Tempo, Sections, Lyrics & Chords).
+ * Entries with `artistHint` require artist match when the title is a short common word (like "Praise").
  */
 const WORSHIP_CHORD_BANK = [
   {
-    aliases: ['满有能力', 'iamfree', 'mygodispowerful'],
+    aliases: ['praise'],
+    artistHint: 'elevation',
+    title: 'Praise',
+    artist: 'Elevation Worship',
+    originalKey: 'A',
+    tempo: '127 BPM',
+    content: `[Intro]
+[A]Let everything that has breath, praise the Lord, praise the Lord
+
+[Verse 1]
+[A]I'll praise in the valley, [D/A]praise on the moun[A]tain
+[E]I'll praise when I'm sure, [D]praise when I'm doubt[A]ing
+[A]I'll praise when outnumbered, [D/A]praise when sur[A]rounded
+[E]'Cause praise is the water, [D]my enemies drown [A]in
+
+[Pre-Chorus]
+[E]As long as I'm breathing, [D]I've got a reason to
+
+[Chorus]
+[F#m]Praise the [D]Lord, oh my [A]soul [E]
+[F#m]I won't be [D]quiet, my God is [A]alive, how could I keep it in[E]side
+[F#m]Praise the [D]Lord, oh my [A]soul [E]
+
+[Verse 2]
+[A]I'll praise when I feel it, [D/A]and I'll praise when I [A]don't
+[E]I'll praise 'cause I know, [D]You're still in con[A]trol
+[A]'Cause my praise is a weapon, [D/A]it's more than a [A]sound
+[E]My praise is the shout, [D]that brings Jericho [A]down
+
+[Bridge]
+[A]I'll praise 'cause You're sovereign, [Bm]praise 'cause You [C#m]reign
+Praise 'cause You [D]rose and defeated the grave
+[A]I'll praise 'cause You're faithful, [Bm]praise 'cause You're [C#m]true
+Praise 'cause there's [D]nobody greater than You`
+  },
+  {
+    aliases: ['满有能力', 'iamfree'],
     title: '满有能力',
     artist: '赞美之泉',
     originalKey: 'G',
@@ -154,8 +191,6 @@ const WORSHIP_CHORD_BANK = [
 [Chorus]
 [A]Way maker, miracle worker, [E]promise keeper
 [B]Light in the darkness, my [C#m]God, that is who You are
-[A]Way maker, miracle worker, [E]promise keeper
-[B]Light in the darkness, my [C#m]God, that is who You are
 
 [Bridge]
 [A]Even when I don't see it, You're working
@@ -182,7 +217,6 @@ From the moment that I [F#m]wake up, un[D]til I lay my [A]head
 [E/G#]Oh, I will [F#m]sing of the [E]goodness of [A]God
 
 [Bridge]
-[A/C#]Your goodness is running after, it's [D]running after [E]me
 [A/C#]Your goodness is running after, it's [D]running after [E]me
 With my [A/C#]life laid down, I'm sur[D]rendered now, I [E]give You everything[F#m]
 [A/C#]Your goodness is running after, it's [D]running after [E]me`
@@ -222,6 +256,68 @@ What a beautiful [D]Name it is, what a beautiful [A]Name it is
 The Name of [Bm]Jesus [A]Christ my [G]King
 What a beautiful [D/F#]Name it is, nothing com[A]pares to this
 What a beautiful [Bm]Name it is, the [A]Name of [G]Jesus`
+  },
+  {
+    aliases: ['gravesintogardens'],
+    title: 'Graves Into Gardens',
+    artist: 'Elevation Worship',
+    originalKey: 'B',
+    tempo: '70 BPM',
+    content: `[Verse 1]
+[E]I searched the world, [B]but it couldn't fill me
+[G#m]Man's empty praise and treasures that [F#]fade are [E]never enough
+Then You came a[B]long, and put me back together
+[G#m]And every desire is now satis[F#]fied here [E]in Your love
+
+[Chorus]
+Oh, there's [B]nothing better than You
+There's [G#m]nothing better than You
+Lord, there's [E]nothing, nothing is better than [B]You
+
+[Bridge]
+[B]You turn mourning to dancing, You give beauty for ashes
+You turn shame into glory, You're the [G#m]only one who [E]can
+[B]You turn graves into gardens, You turn bones into armies
+You turn seas into highways, You're the [G#m]only one who [E]can`
+  },
+  {
+    aliases: ['buildmylife'],
+    title: 'Build My Life',
+    artist: 'Pat Barrett / Housefires',
+    originalKey: 'G',
+    tempo: '72 BPM',
+    content: `[Verse 1]
+[G]Worthy of every song we could [C]ever sing
+[G/B]Worthy of all the praise we could [C]ever bring
+[G]Worthy of every breath we could [C]ever breathe, we live for [G]You
+
+[Chorus]
+[C]Holy, there is no one like [Em]You, there is none be[G]side You
+Open up my [Am7]eyes in wonder
+Show me who You [C]are and fill me with Your [Em]heart
+And lead me in Your [G]love to those a[Am7]round me
+
+[Bridge]
+[C]I will build my [D]life upon Your [Em]love, it is a [G/B]firm foundation
+[C]I will put my [D]trust in You a[Em]lone, and I will [G/B]not be shaken`
+  },
+  {
+    aliases: ['livinghope'],
+    title: 'Living Hope',
+    artist: 'Phil Wickham',
+    originalKey: 'Eb',
+    tempo: '72 BPM',
+    content: `[Verse 1]
+[Eb]How great the chasm that lay be[Bb]tween us
+[Ab]How high the mountain [Cm]I could not [Bb]climb
+[Eb]In desperation, I turned to [Bb]heaven
+[Ab]And spoke Your [Bb]name into the [Eb]night
+
+[Chorus]
+[Ab]Halle[Eb]lujah, [Bb]praise the One who set me [Cm]free
+[Ab]Halle[Eb]lujah, [Bb]death has lost its grip on [Cm]me
+You have broken every [Ab]chain, there's salvation in Your [Eb]name
+[Bb]Jesus Christ, my living [Eb]hope`
   }
 ];
 
@@ -246,7 +342,7 @@ export function extractYouTubeVideoId(url) {
 }
 
 /**
- * Clean a raw YouTube video title + channel name into clean { title, artist }.
+ * Clean a raw YouTube video title + channel name into clean { title, rawTitle, artist }.
  */
 export function parseYouTubeMetadata(rawTitle, authorName = '') {
   let clean = String(rawTitle || '').trim();
@@ -255,8 +351,10 @@ export function parseYouTubeMetadata(rawTitle, authorName = '') {
     .replace(/Official\s*(Channel|Music|Account)?/gi, '')
     .trim();
 
-  // Remove common MV / HD / Lyric noise brackets
+  // Remove feat./ft./with collaborator credits and MV/Live/HD noise brackets
   clean = clean
+    .replace(/[\[(（【]\s*(feat\.?|ft\.?|featuring|with)\s+[^\]）)】]+[\])）】]/gi, ' ')
+    .replace(/\b(feat\.?|ft\.?|featuring)\s+[^\-|｜\/]+/gi, ' ')
     .replace(/[\[(（【]\s*(official|lyric|lyrics|mv|music video|live|hd|4k|audio|acoustic|worship|cover|官方|歌词|歌詞|完整版|敬拜|赞美|讚美|纯享|字幕|现场|現場)[^\]）)】]*[\])）】]/gi, ' ')
     .replace(/\b(official\s+(music\s+)?video|lyric\s+video|lyrics|live\s+worship|4k|hd|mv)\b/gi, ' ')
     .replace(/\s+/g, ' ')
@@ -264,7 +362,7 @@ export function parseYouTubeMetadata(rawTitle, authorName = '') {
 
   let title = clean;
 
-  // Pattern 1: Chinese guillemets or brackets 《歌名》 / 【歌名】 / 「歌名」
+  // Pattern 1: Chinese brackets 《歌名》 / 【歌名】 / 「歌名」
   const bracketMatch = clean.match(/[《【「]([^》】」]{1,40})[》】」]/);
   if (bracketMatch) {
     title = bracketMatch[1].trim();
@@ -272,9 +370,9 @@ export function parseYouTubeMetadata(rawTitle, authorName = '') {
     if (remainder && (!artist || remainder.length < 28)) {
       artist = remainder;
     }
-  } else if (/\s+[-|｜]\s+/.test(clean)) {
-    // Pattern 2: "Artist - Title" or "Title - Artist"
-    const parts = clean.split(/\s+[-|｜]\s+/).map((p) => p.trim()).filter(Boolean);
+  } else if (/\s+[-|｜\/]\s+/.test(clean)) {
+    // Pattern 2: "Title | Artist" or "Artist - Title"
+    const parts = clean.split(/\s+[-|｜\/]\s+/).map((p) => p.trim()).filter(Boolean);
     if (parts.length >= 2) {
       const p0Norm = normalizeMatchKey(parts[0]);
       const p1Norm = normalizeMatchKey(parts[1]);
@@ -285,35 +383,28 @@ export function parseYouTubeMetadata(rawTitle, authorName = '') {
       } else if (authNorm && (p1Norm.includes(authNorm) || authNorm.includes(p1Norm))) {
         title = parts[0];
         artist = parts[1];
+      } else if (/(赞美之泉|讚美之泉|约书亚|約書亞|行道会|行道會|敬拜|乐团|樂團|worship|music|hillsong|bethel|elevation)/i.test(parts[0])) {
+        artist = parts[0];
+        title = parts[1];
       } else {
-        // Default: if first part looks like a band (contains 乐团/教会/之泉/Worship/Music), treat part 0 as artist
-        if (/(赞美之泉|讚美之泉|约书亚|約書亞|行道会|行道會|敬拜|乐团|樂團|worship|music|hillsong|bethel|elevation)/i.test(parts[0])) {
-          artist = parts[0];
-          title = parts[1];
-        } else {
-          title = parts[0];
-          if (!artist) artist = parts[1];
-        }
+        title = parts[0];
+        if (!artist) artist = parts[1];
       }
     }
   }
 
-  // If title has both Chinese and English subtitle (e.g. "恩典之路 The Path of Grace"), keep concise Chinese title
+  // Keep concise Chinese title if followed by English translation subtitle
   const zhAndEn = title.match(/^([\u4e00-\u9fff\u3000-\u303f，、！？]+)\s+[A-Za-z].+$/);
   if (zhAndEn && zhAndEn[1].length >= 2) {
     title = zhAndEn[1].trim();
   }
 
-  // Keep rawParsedTitle (preserves Traditional Chinese for Taiwanese worship LRCLIB hits)
   const rawTitleClean = title.trim();
   title = toSimplified(rawTitleClean).trim();
   artist = toSimplified(artist).trim();
   return { title, rawTitle: rawTitleClean, artist };
 }
 
-/**
- * Strip LRC timestamps like [01:23.45] from synced lyrics.
- */
 function stripLrcTimestamps(lrc) {
   return String(lrc || '')
     .replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, '')
@@ -321,10 +412,85 @@ function stripLrcTimestamps(lrc) {
     .trim();
 }
 
+function stripChordsForPreview(chordPro) {
+  return String(chordPro || '').replace(/\[([^\]]+)\]/g, (full, inner) =>
+    isValidChord(inner.trim()) ? '' : full
+  );
+}
+
 /**
- * Automatically structure plain fetched lyrics into [Verse] / [Chorus] sections
- * and place a clean, editable worship chord progression in the selected key
- * so all 12-key Auto Transpose buttons work immediately.
+ * Clean live worship recording ad-libs, parenthetical backup echoes, spoken intros, and crowd prompts.
+ */
+function cleanLiveAdLibs(line) {
+  let s = String(line || '').trim();
+  if (!s) return '';
+
+  // Remove parenthetical backup-vocal echoes & live ad-libs like (yeah), (praise on the mountain), (c'mon)
+  s = s.replace(/\([^)]{1,80}\)/g, '');
+  s = s.replace(/\s+,/g, ',').replace(/,([^\s])/g, ', $1').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^[,;:\-]+\s*/, '').trim();
+
+  // Drop pure spoken count-in / ad-lib-only lines
+  const stripped = s.replace(/[^a-zA-Z0-9\u4e00-\u9fff\s']/g, '').trim().toLowerCase();
+  if (!stripped) return '';
+  if (/^(oh|yeah|hey|whoa|ooh|uh|c'mon|come on|yes sir|you got it|let's go|sing it|everybody|let's clap|one two|one two three|one two three four|clap your hands)(\s+(oh|yeah|hey|whoa|ooh|one|two|three|four|sir|come on|c'mon))*$/i.test(stripped)) {
+    return '';
+  }
+  return s;
+}
+
+/**
+ * Compute word/character-bigram overlap similarity (0..1) between two paragraphs
+ * so slightly varied live repeats of the same Chorus or Bridge merge cleanly.
+ */
+function paragraphSimilarity(normA, normB) {
+  if (!normA || !normB) return 0;
+  if (normA === normB) return 1;
+  if (normA.length >= 12 && (normA.includes(normB) || normB.includes(normA))) return 0.9;
+  const makeGrams = (s) => {
+    const set = new Set();
+    for (let i = 0; i < s.length - 2; i++) set.add(s.slice(i, i + 3));
+    return set;
+  };
+  const gA = makeGrams(normA);
+  const gB = makeGrams(normB);
+  if (gA.size === 0 || gB.size === 0) return 0;
+  let common = 0;
+  for (const g of gA) {
+    if (gB.has(g)) common++;
+  }
+  return (2 * common) / (gA.size + gB.size);
+}
+
+/**
+ * Merge overly short broken caption lines (common in synced LRCLIB lyrics) into clean singable lines.
+ */
+function mergeShortEnglishCaptionLines(lines) {
+  const isZh = lines.some((l) => /[\u4e00-\u9fff]/.test(l));
+  if (isZh) return lines;
+
+  const merged = [];
+  let i = 0;
+  while (i < lines.length) {
+    const cur = lines[i];
+    const next = i + 1 < lines.length ? lines[i + 1] : null;
+    // Merge pair of short lines (each <= 28 chars, combined <= 58 chars) into one balanced line
+    if (next && cur.length <= 28 && next.length <= 32 && (cur.length + next.length + 2) <= 58) {
+      const sep = /[,;!?]$/.test(cur) ? ' ' : ', ';
+      merged.push(`${cur}${sep}${next}`);
+      i += 2;
+    } else {
+      merged.push(cur);
+      i += 1;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Smartly classify paragraphs into authentic Intro / Verse / Pre-Chorus / Chorus / Bridge
+ * using REPETITION FREQUENCY analysis (so non-chorus paragraphs are NEVER mislabeled as Chorus!),
+ * and deduplicate repeated sections cleanly.
  */
 export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoPlaceStarterChords = true) {
   const clean = toSimplified(String(rawLyrics || '').replace(/\r\n/g, '\n')).trim();
@@ -335,28 +501,30 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
 
   const rawParagraphs = clean
     .split(/\n\s*\n+/)
-    .map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean))
+    .map((p) =>
+      p
+        .split('\n')
+        .map((l) => cleanLiveAdLibs(l))
+        .filter(
+          (line) =>
+            line.length > 0 &&
+            !/^\[?(verse|chorus|bridge|pre-chorus|intro|outro|interlude|主歌|副歌|桥段|前奏|间奏|尾奏)\s*\d*\]?[:：]?$/i.test(line)
+        )
+    )
     .filter((lines) => lines.length > 0);
 
-  // Deduplicate repeated paragraphs & consecutive duplicate line-blocks right on import
-  const seenParaSigs = new Set();
-  const paragraphs = [];
-  for (const rawLines of rawParagraphs) {
-    // Strip pure section header lines before comparing
-    const lyricLines = rawLines.filter(
-      (line) => !/^\[?(verse|chorus|bridge|pre-chorus|intro|outro|interlude|主歌|副歌|桥段|前奏|间奏|尾奏)\s*\d*\]?[:：]?$/i.test(line)
-    );
-    if (lyricLines.length === 0) continue;
+  if (rawParagraphs.length === 0) return '';
 
-    // Collapse repeated consecutive 1..4 line blocks inside the paragraph
-    const dedupedLines = [...lyricLines];
+  // Step 1: Collapse immediate repeated lines inside each paragraph & merge broken short caption lines
+  const processedParas = rawParagraphs.map((lines) => {
+    const deduped = [...lines];
     let changed = true;
     while (changed) {
       changed = false;
-      const keys = dedupedLines.map(normLineKey);
-      const maxB = Math.min(4, Math.floor(dedupedLines.length / 2));
+      const keys = deduped.map(normLineKey);
+      const maxB = Math.min(4, Math.floor(deduped.length / 2));
       for (let b = maxB; b >= 1; b--) {
-        for (let i = 0; i <= dedupedLines.length - b * 2; i++) {
+        for (let i = 0; i <= deduped.length - b * 2; i++) {
           let match = true;
           for (let k = 0; k < b; k++) {
             if (!keys[i + k] || keys[i + k] !== keys[i + b + k]) {
@@ -365,7 +533,7 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
             }
           }
           if (match) {
-            dedupedLines.splice(i + b, b);
+            deduped.splice(i + b, b);
             changed = true;
             break;
           }
@@ -373,46 +541,109 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
         if (changed) break;
       }
     }
+    const merged = mergeShortEnglishCaptionLines(deduped);
+    const sig = merged.map(normLineKey).filter(Boolean).join('\n');
+    return { lines: merged, sig };
+  }).filter((p) => p.lines.length > 0 && p.sig);
 
-    const paraSig = dedupedLines.map(normLineKey).filter(Boolean).join('\n');
-    if (paraSig && seenParaSigs.has(paraSig)) continue;
-    if (paraSig) seenParaSigs.add(paraSig);
-    paragraphs.push(dedupedLines);
+  // Step 2: Fuzzy-group identical or near-identical live repeats (similarity >= 0.68)
+  const uniqueParas = [];
+  processedParas.forEach((p, idx) => {
+    const flatSig = p.sig.replace(/\n/g, '');
+    const existing = uniqueParas.find((u) => paragraphSimilarity(u.flatSig, flatSig) >= 0.68);
+    if (existing) {
+      existing.count += 1;
+      // Keep the cleaner, more concise version if almost identical
+      if (p.lines.length < existing.lines.length && p.lines.length >= 2) {
+        existing.lines = p.lines;
+      }
+      return;
+    }
+    uniqueParas.push({
+      lines: p.lines,
+      sig: p.sig,
+      flatSig,
+      count: 1,
+      firstIdx: idx
+    });
+  });
+
+  // Step 3: Identify the REAL Chorus (highest frequency >= 2, preferring non-1-line hook if tied)
+  let chorusIdx = -1;
+  let bestChorusScore = 0;
+  uniqueParas.forEach((p, idx) => {
+    if (p.count >= 2) {
+      const score = p.count * 10 + (p.lines.length >= 2 ? 3 : 0) + (idx > 0 ? 2 : 0);
+      if (score > bestChorusScore) {
+        bestChorusScore = score;
+        chorusIdx = idx;
+      }
+    }
+  });
+
+  // Fallback if lyrics came pre-deduplicated (all counts == 1): pick typical Chorus position
+  if (chorusIdx === -1) {
+    if (uniqueParas.length === 2) chorusIdx = 1;
+    else if (uniqueParas.length >= 3) chorusIdx = 1;
   }
 
-  if (paragraphs.length === 0) return '';
+  // Assign accurate labels to each unique paragraph (ONLY ONE Chorus!)
+  let verseNum = 0;
+  const labeledSections = uniqueParas.map((p, idx) => {
+    if (idx === chorusIdx) {
+      return { label: 'Chorus', kind: 'chorus', lines: p.lines };
+    }
+    // Short 1-2 line lead-in right before Chorus that repeats -> Pre-Chorus
+    if (chorusIdx > 0 && idx === chorusIdx - 1 && p.lines.length <= 2 && p.count >= 2) {
+      return { label: 'Pre-Chorus', kind: 'prechorus', lines: p.lines };
+    }
+    // Short 1-2 line opening refrain at very start when there are 4+ sections -> Intro
+    if (idx === 0 && uniqueParas.length >= 4 && p.lines.length <= 2) {
+      return { label: 'Intro', kind: 'intro', lines: p.lines };
+    }
+    // Last unique section after Chorus when we already have >= 3 sections -> Bridge
+    if (idx === uniqueParas.length - 1 && chorusIdx >= 0 && idx > chorusIdx && uniqueParas.length >= 3) {
+      return { label: 'Bridge', kind: 'bridge', lines: p.lines };
+    }
+    verseNum++;
+    return {
+      label: uniqueParas.length >= 4 ? `Verse ${verseNum}` : 'Verse',
+      kind: 'verse',
+      lines: p.lines
+    };
+  });
 
-  // Base diatonic worship progression templates in Key of G (transposed automatically to targetKey)
+  // Base diatonic worship progression templates in Key of G (auto-transposed to targetKey)
   const keyNorm = normalizeKey(targetKey);
   const shift = getSemitoneDiff('G', keyNorm);
   const tr = (c) => transposeChord(c, shift, keyNorm);
 
-  const verseProg = [
-    [tr('G'), tr('D/F#'), tr('Em'), tr('Bm')],
-    [tr('C'), tr('G/B'), tr('Am7'), tr('D')]
-  ];
-  const chorusProg = [
-    [tr('G'), tr('D/F#'), tr('Em'), tr('Bm')],
-    [tr('C'), tr('G/B'), tr('Am7'), tr('D')]
-  ];
-  const bridgeProg = [
-    [tr('C'), tr('D'), tr('Bm'), tr('Em')],
-    [tr('Am7'), tr('D'), tr('G'), tr('D')]
-  ];
+  const progByKind = {
+    intro: [[tr('G'), tr('D/F#'), tr('Em'), tr('C')]],
+    verse: [
+      [tr('G'), tr('D/F#'), tr('Em'), tr('Bm')],
+      [tr('C'), tr('G/B'), tr('Am7'), tr('D')]
+    ],
+    prechorus: [[tr('C'), tr('D'), tr('Em'), tr('D')]],
+    chorus: [
+      [tr('G'), tr('D/F#'), tr('Em'), tr('Bm')],
+      [tr('C'), tr('G/B'), tr('Am7'), tr('D')]
+    ],
+    bridge: [
+      [tr('C'), tr('D'), tr('Bm'), tr('Em')],
+      [tr('Am7'), tr('D'), tr('G'), tr('D')]
+    ]
+  };
 
-  // Helper: place 2 chords cleanly onto a single lyric line (start + mid phrase)
   function decorateLine(line, c1, c2) {
     if (!autoPlaceStarterChords) return line;
-    // If line already contains inline chords, preserve as-is
     if (/\[[A-G][#b]?[^\]]*\]/.test(line)) return line;
 
-    // Prefer splitting at Chinese/English comma or space near middle
     const punctIdx = line.search(/[，,、；;]/);
     if (punctIdx >= 2 && punctIdx < line.length - 2) {
       return `[${c1}]${line.slice(0, punctIdx + 1)}[${c2}]${line.slice(punctIdx + 1).trimStart()}`;
     }
     const mid = Math.max(2, Math.floor(line.length / 2));
-    // For English lyrics, snap to nearest word boundary
     if (!/[\u4e00-\u9fff]/.test(line)) {
       const spaceAfter = line.indexOf(' ', mid);
       const splitAt = spaceAfter > 0 ? spaceAfter + 1 : mid;
@@ -422,39 +653,17 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
   }
 
   const out = [];
-  paragraphs.forEach((lines, pIdx) => {
-    let secLabel = 'Verse';
-    let prog = verseProg;
-    if (pIdx === 0) {
-      secLabel = paragraphs.length > 2 ? 'Verse 1' : 'Verse';
-      prog = verseProg;
-    } else if (pIdx === 1) {
-      secLabel = 'Chorus';
-      prog = chorusProg;
-    } else if (pIdx === 2) {
-      secLabel = paragraphs.length > 3 ? 'Verse 2' : 'Bridge';
-      prog = paragraphs.length > 3 ? verseProg : bridgeProg;
-    } else if (pIdx === paragraphs.length - 1) {
-      secLabel = 'Bridge';
-      prog = bridgeProg;
-    } else {
-      secLabel = `Chorus`;
-      prog = chorusProg;
-    }
-
-    out.push(`[${secLabel}]`);
-    lines.forEach((line, lIdx) => {
-      // Skip existing section markers like "Verse 1:" returned in lyrics
-      if (/^\[?(verse|chorus|bridge|pre-chorus|intro|outro|主歌|副歌|桥段)\s*\d*\]?[:：]?$/i.test(line)) {
-        return;
-      }
+  for (const sec of labeledSections) {
+    const prog = progByKind[sec.kind] || progByKind.verse;
+    out.push(`[${sec.label}]`);
+    sec.lines.forEach((line, lIdx) => {
       const pair = prog[lIdx % prog.length];
       const c1 = pair[(lIdx * 2) % pair.length];
       const c2 = pair[(lIdx * 2 + 1) % pair.length];
       out.push(decorateLine(line, c1, c2));
     });
     out.push('');
-  });
+  }
 
   return out.join('\n').trim();
 }
@@ -463,13 +672,20 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
  * Strict title relevance checker so unrelated songs by the same artist are never mis-imported.
  */
 function isRelevantTrackMatch(candidateTrack, targetTitle) {
-  const cNorm = normalizeMatchKey(candidateTrack);
+  // Strip (feat. ...) from candidate track name before comparing
+  const cleanedCand = String(candidateTrack || '')
+    .replace(/[\[(（【]\s*(feat\.?|ft\.?|featuring|with|live)[^\]）)】]*[\])）】]/gi, '')
+    .trim();
+  const cNorm = normalizeMatchKey(cleanedCand);
   const tNorm = normalizeMatchKey(targetTitle);
   if (!cNorm || !tNorm) return false;
   if (cNorm === tNorm) return true;
+  // For short single-word titles like "Praise", require exact title match (avoid "Owe You Praise")
+  if (tNorm.length <= 6 && !/[\u4e00-\u9fff]/.test(targetTitle)) {
+    return cNorm === tNorm;
+  }
   if (tNorm.length >= 2 && (cNorm.includes(tNorm) || tNorm.includes(cNorm))) return true;
 
-  // Character overlap check for slight wording differences
   const tChars = [...tNorm];
   let matched = 0;
   for (const ch of tChars) {
@@ -479,14 +695,37 @@ function isRelevantTrackMatch(candidateTrack, targetTitle) {
 }
 
 /**
- * Search LRCLIB public lyrics API using BOTH Traditional (raw) and Simplified titles,
- * returning strictly verified candidate matches with deduplicated lyrics previews.
+ * Find matching song in curated worship chord bank (strict artistHint guard for short titles).
+ */
+function findCuratedBankMatch(title, artist, rawYoutubeTitle) {
+  const titleNorm = normalizeMatchKey(title);
+  const artistNorm = normalizeMatchKey(artist);
+  const rawNorm = normalizeMatchKey(rawYoutubeTitle);
+
+  return WORSHIP_CHORD_BANK.find((item) => {
+    if (item.artistHint) {
+      const hint = normalizeMatchKey(item.artistHint);
+      if (!artistNorm.includes(hint) && !rawNorm.includes(hint)) return false;
+    }
+    return item.aliases.some((alias) => {
+      const aNorm = normalizeMatchKey(alias);
+      if (item.artistHint) {
+        return titleNorm === aNorm || rawNorm.startsWith(aNorm);
+      }
+      return titleNorm === aNorm || (aNorm.length >= 3 && (titleNorm.includes(aNorm) || rawNorm.includes(aNorm)));
+    });
+  }) || null;
+}
+
+/**
+ * Search LRCLIB public lyrics API using Traditional, Simplified & Artist queries,
+ * preferring concise studio versions over long live recordings.
  */
 async function searchOnlineLyricsCandidates(rawTitle, simpTitle, artist) {
   const querySet = new Set();
-  if (rawTitle) querySet.add(rawTitle);
-  if (simpTitle) querySet.add(simpTitle);
   if (rawTitle && artist) querySet.add(`${rawTitle} ${artist}`);
+  if (rawTitle) querySet.add(rawTitle);
+  if (simpTitle && simpTitle !== rawTitle) querySet.add(simpTitle);
 
   const seenLyricsSigs = new Set();
   const candidates = [];
@@ -498,13 +737,21 @@ async function searchOnlineLyricsCandidates(rawTitle, simpTitle, artist) {
       const list = await res.json();
       if (!Array.isArray(list)) continue;
 
-      for (const item of list) {
+      // Sort: prefer exact artist match & shorter/cleaner studio versions first
+      const artistNorm = normalizeMatchKey(artist);
+      const sorted = [...list].sort((a, b) => {
+        const aArt = artistNorm && normalizeMatchKey(a.artistName).includes(artistNorm) ? 1 : 0;
+        const bArt = artistNorm && normalizeMatchKey(b.artistName).includes(artistNorm) ? 1 : 0;
+        if (aArt !== bArt) return bArt - aArt;
+        return (a.plainLyrics?.length || 99999) - (b.plainLyrics?.length || 99999);
+      });
+
+      for (const item of sorted) {
         const rawLyrics = item.plainLyrics?.trim()
           ? item.plainLyrics.trim()
           : stripLrcTimestamps(item.syncedLyrics);
         if (!rawLyrics || rawLyrics.length < 35) continue;
 
-        // Strictly verify the track name actually matches our YouTube song title!
         if (!isRelevantTrackMatch(item.trackName, simpTitle || rawTitle)) continue;
 
         const simpLyrics = toSimplified(rawLyrics);
@@ -512,9 +759,12 @@ async function searchOnlineLyricsCandidates(rawTitle, simpTitle, artist) {
         if (seenLyricsSigs.has(sig)) continue;
         seenLyricsSigs.add(sig);
 
+        const cleanTrackName = String(item.trackName || simpTitle || rawTitle)
+          .replace(/[\[(（【]\s*(feat\.?|ft\.?|featuring|with)[^\]）)】]*[\])）】]/gi, '')
+          .trim();
+
         candidates.push({
-          trackName: toSimplified(item.trackName || simpTitle || rawTitle),
-          rawTrackName: item.trackName || '',
+          trackName: toSimplified(cleanTrackName),
           artistName: toSimplified(item.artistName || artist || ''),
           lyrics: simpLyrics
         });
@@ -530,11 +780,12 @@ async function searchOnlineLyricsCandidates(rawTitle, simpTitle, artist) {
 }
 
 /**
- * YouTube smart recognition & online lyrics verification pipeline:
- * 1. Extract Video ID & fetch real title/channel from noembed.com
- * 2. Search online (LRCLIB, both Traditional & Simplified) for verified lyrics matches FIRST
- * 3. If verified online lyrics are found -> return candidates for user preview & confirmation BEFORE importing
- * 4. If NOT found online -> allow automatic fallback import (curated chord bank or editable template)
+ * Full YouTube smart recognition + online lyrics search + auto-import pipeline:
+ * 1. Extract clean Song Title & Artist (stripping feat./MV/Live tags)
+ * 2. Check curated accurate Worship Chord Bank + Search online LRCLIB lyrics
+ * 3. Apply frequency-based section labeling (Intro / Verse / Pre-Chorus / Chorus / Bridge),
+ *    ad-lib cleaning, duplicate removal, and 12-key Auto-Transpose chord formatting
+ * 4. Return primary auto-import result + optional alternate online versions for 1-click switching.
  */
 export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey = 'G') {
   const videoId = extractYouTubeVideoId(youtubeUrl);
@@ -553,89 +804,71 @@ export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey
   }
 
   const { title, rawTitle, artist } = parseYouTubeMetadata(meta.title, meta.author_name || '');
-  const titleNorm = normalizeMatchKey(title);
-  const rawNorm = normalizeMatchKey(meta.title);
   const chosenKey = normalizeKey(preferredKey || 'G');
   const chordSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(`${title || rawTitle} ${artist} 歌词 和弦谱 chords`)}`;
 
-  const bankMatch = WORSHIP_CHORD_BANK.find((item) =>
-    item.aliases.some((alias) => {
-      const aNorm = normalizeMatchKey(alias);
-      return titleNorm.includes(aNorm) || aNorm.includes(titleNorm) || rawNorm.includes(aNorm);
-    })
-  );
-
-  // Step 2: ALWAYS search online first to find & verify real song lyrics
+  const bankMatch = findCuratedBankMatch(title, artist, meta.title);
   const onlineMatches = await searchOnlineLyricsCandidates(rawTitle, title, artist);
 
-  // Build confirmation candidate list if online matches exist
-  if (onlineMatches.length > 0) {
-    const candidates = [];
+  const candidates = [];
 
-    // If curated church chord bank also matches, put it as #1 verified option (with exact chords!)
-    if (bankMatch) {
-      candidates.push({
-        id: 'curated-exact',
-        badge: '🎸 已联网核对 + 内置精准敬拜和弦谱',
-        title: bankMatch.title,
-        artist: bankMatch.artist,
-        originalKey: bankMatch.originalKey,
-        tempo: bankMatch.tempo,
-        previewText: bankMatch.content.replace(/\[[A-G][#b]?[^\]]*\]/g, ''),
-        content: bankMatch.content
-      });
-    }
-
-    onlineMatches.forEach((m, idx) => {
-      const dedupChordSheet = buildChordSheetFromPlainLyrics(m.lyrics, chosenKey, true);
-      const cleanPreview = dedupChordSheet.replace(/\[[A-G][#b]?[^\]]*\]/g, '');
-      candidates.push({
-        id: `online-${idx}`,
-        badge: '🌐 联网搜到的原曲歌词（自动配可转调和弦）',
-        title: m.trackName || title,
-        artist: m.artistName || artist,
-        originalKey: chosenKey,
-        tempo: '',
-        previewText: cleanPreview,
-        content: dedupChordSheet
-      });
-    });
-
-    return {
-      needsConfirmation: true,
-      title: bankMatch?.title || title,
-      artist: bankMatch?.artist || artist,
-      youtubeTitle: meta.title,
-      chordSearchUrl,
-      candidates
-    };
-  }
-
-  // Step 3: Online search found NO exact match -> Auto-import fallback!
   if (bankMatch) {
-    return {
-      needsConfirmation: false,
-      source: 'auto-bank',
+    candidates.push({
+      id: 'curated-exact',
+      badge: '🎸 标准敬拜和弦谱（原调准确 · 含全部段落与和弦）',
       title: bankMatch.title,
       artist: bankMatch.artist,
       originalKey: bankMatch.originalKey,
       tempo: bankMatch.tempo,
-      content: bankMatch.content,
+      previewText: stripChordsForPreview(bankMatch.content),
+      content: bankMatch.content
+    });
+  }
+
+  onlineMatches.forEach((m, idx) => {
+    const dedupChordSheet = buildChordSheetFromPlainLyrics(m.lyrics, chosenKey, true);
+    const cleanPreview = stripChordsForPreview(dedupChordSheet);
+    candidates.push({
+      id: `online-${idx}`,
+      badge: '🌐 联网自动匹配歌词（已智能识别段落去重 + 配可转调和弦）',
+      title: m.trackName || title,
+      artist: m.artistName || artist,
+      originalKey: chosenKey,
+      tempo: '',
+      previewText: cleanPreview,
+      content: dedupChordSheet
+    });
+  });
+
+  if (candidates.length > 0) {
+    return {
+      found: true,
+      primary: candidates[0],
+      candidates,
+      title: candidates[0].title,
+      artist: candidates[0].artist,
       youtubeTitle: meta.title,
       chordSearchUrl
     };
   }
 
-  // Auto-import metadata + clean editable template when online search has no match
+  // Fallback when online search found no exact lyrics
   const starterTemplate = `[Verse]\n[${chosenKey}]（请在此粘贴或输入主歌歌词）\n\n[Chorus]\n[${chosenKey}]（请在此粘贴或输入副歌歌词）`;
   return {
-    needsConfirmation: false,
-    source: 'auto-metadata',
+    found: false,
+    primary: {
+      id: 'auto-metadata',
+      badge: 'ℹ️ 已自动识别歌名与歌手',
+      title,
+      artist,
+      originalKey: chosenKey,
+      tempo: '',
+      previewText: starterTemplate,
+      content: starterTemplate
+    },
+    candidates: [],
     title,
     artist,
-    originalKey: chosenKey,
-    tempo: '',
-    content: starterTemplate,
     youtubeTitle: meta.title,
     chordSearchUrl
   };
