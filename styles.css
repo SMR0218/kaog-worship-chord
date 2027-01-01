@@ -2737,7 +2737,7 @@ body.stage-focus .joint-mode-banner {
   opacity: 0;
 }
 
-/* Editorial Bottom Footer Bar */
+/* Editorial Bottom Footer Bar (Minimal — Centered) */
 .ri-footer {
   position: absolute;
   bottom: 0;
@@ -2746,7 +2746,7 @@ body.stage-focus .joint-mode-banner {
   z-index: 6;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   padding: 14px clamp(20px, 4vw, 48px) max(20px, env(safe-area-inset-bottom));
   transition: opacity 0.25s ease-out;
 }
@@ -2754,27 +2754,9 @@ body.stage-focus .joint-mode-banner {
 .ri-footer-copy {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  color: rgba(19, 34, 87, 0.72);
+  letter-spacing: 0.08em;
+  color: rgba(19, 34, 87, 0.7);
   transition-delay: 0.68s;
-}
-
-.ri-replay-btn {
-  background: transparent;
-  border: 1px solid rgba(19, 34, 87, 0.35);
-  color: #132257;
-  border-radius: 4px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition-delay: 0.72s;
-}
-
-.realevate-intro.revealed .ri-replay-btn:hover {
-  background: rgba(19, 34, 87, 0.08);
 }
 
 /* Stage 4: Clicking "进入" Zooms Straight IN & THROUGH the 3D KAOG Logo Into the Dark Stage App! */
@@ -3039,6 +3021,111 @@ body.day-mode .leader-duty-banner {
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 12.5px;
+}
+
+/* --- 11. Super Admin Inspect Mode (Sandbox Preview) Banner & Button --- */
+.btn-inspect-trigger {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+body.day-mode .btn-inspect-trigger {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.inspect-mode-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: linear-gradient(90deg, #451a03, #78350f, #422006);
+  border-bottom: 1.5px solid #f59e0b;
+  color: #fef3c7;
+  z-index: 25;
+}
+
+.inspect-mode-banner[hidden] {
+  display: none !important;
+}
+
+body.day-mode .inspect-mode-banner {
+  background: linear-gradient(90deg, #fef3c7, #fde68a);
+  border-bottom-color: #d97706;
+  color: #78350f;
+}
+
+.inspect-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspect-live-badge {
+  background: #f59e0b;
+  color: #1c1917;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.inspect-banner-desc {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.inspect-banner-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inspect-quick-select {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+body.day-mode .inspect-quick-select {
+  background: #ffffff;
+  color: #78350f;
+  border-color: #d97706;
+}
+
+.btn-exit-inspect {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 11px;
+}
+
+.btn-exit-inspect:hover {
+  filter: brightness(1.08);
+}
+
+#inspect-mode-modal select {
+  width: 100%;
+  background: var(--bg-stage);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .roster-parse-status.ok {
