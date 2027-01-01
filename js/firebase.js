@@ -121,6 +121,7 @@ export function subscribeSongs(onUpdate, onError) {
           originalKey: data.originalKey || 'G',
           tempo: data.tempo || '',
           content: data.content || '',
+          section: data.section || 'Chinese',
           updatedAt: data.updatedAt || 0,
           updatedBy: data.updatedBy || '',
           deleted: data.deleted === true,
@@ -137,9 +138,16 @@ export function subscribeSongs(onUpdate, onError) {
   );
 }
 
-export function subscribeSetlistConfig(onUpdate, onError) {
+export function getSetlistDocIdForSection(section) {
+  if (section === 'English') return 'setlist_English';
+  if (section === 'Tamil') return 'setlist_Tamil';
+  return 'setlist'; // Chinese (and legacy compatibility)
+}
+
+export function subscribeSetlistConfig(section, onUpdate, onError) {
+  const docId = getSetlistDocIdForSection(section);
   return onSnapshot(
-    doc(db, 'config', 'setlist'),
+    doc(db, 'config', docId),
     (snap) => {
       if (snap.exists()) {
         const d = snap.data();
@@ -160,9 +168,18 @@ export function subscribeMyEditorStatus(uid, onUpdate) {
   return onSnapshot(
     doc(db, 'approvedEditors', uid),
     (snap) => {
-      onUpdate(snap.exists() && snap.data()?.approved === true);
+      if (snap.exists() && snap.data()?.approved === true) {
+        const d = snap.data();
+        onUpdate({
+          approved: true,
+          role: d.role === 'section_leader' ? 'section_leader' : 'editor',
+          leaderSection: d.leaderSection || ''
+        });
+      } else {
+        onUpdate({ approved: false, role: 'viewer', leaderSection: '' });
+      }
     },
-    () => onUpdate(false)
+    () => onUpdate({ approved: false, role: 'viewer', leaderSection: '' })
   );
 }
 
@@ -205,12 +222,15 @@ export function subscribeAllApprovedEditors(onUpdate) {
 // --- Cloud CRUD (Strict schema compliance with firestore.rules) ---
 
 export async function saveSongToCloud(song, userLabel) {
+  const validSections = new Set(['Chinese', 'English', 'Tamil', 'Joint']);
+  const section = validSections.has(song.section) ? song.section : 'Chinese';
   const payload = {
     title: String(song.title || '').trim().slice(0, 120),
     artist: String(song.artist || '').trim().slice(0, 120),
     originalKey: String(song.originalKey || 'G').trim().slice(0, 12),
     tempo: String(song.tempo || '').trim().slice(0, 50),
     content: String(song.content || '').trim().slice(0, 30000),
+    section,
     updatedAt: Date.now(),
     updatedBy: String(userLabel || 'editor').slice(0, 150),
     deleted: false
@@ -252,7 +272,8 @@ export async function adminPermanentlyDeleteSong(songId) {
   await deleteDoc(doc(db, 'songs', songId));
 }
 
-export async function saveSetlistConfigToCloud({ songIds, setlistKeys = {}, sortMode = 'custom' }, userEmail) {
+export async function saveSetlistConfigToCloud(section, { songIds, setlistKeys = {}, sortMode = 'custom' }, userEmail) {
+  const docId = getSetlistDocIdForSection(section);
   const cleanIds = (songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 200);
   const cleanKeys = {};
   for (const [k, v] of Object.entries(setlistKeys || {})) {
@@ -260,7 +281,7 @@ export async function saveSetlistConfigToCloud({ songIds, setlistKeys = {}, sort
       cleanKeys[k] = v;
     }
   }
-  await setDoc(doc(db, 'config', 'setlist'), {
+  await setDoc(doc(db, 'config', docId), {
     songIds: cleanIds,
     setlistKeys: cleanKeys,
     sortMode: sortMode === 'alpha' ? 'alpha' : 'custom',
@@ -274,10 +295,78 @@ export async function seedCloudSongsIfEmpty(defaultSongs, defaultSetlistIds, use
   if (!existing.empty) return false;
 
   for (const s of defaultSongs) {
-    await saveSongToCloud(s, userEmail);
+    await saveSongToCloud({ ...s, section: s.section || 'Chinese' }, userEmail);
   }
-  await saveSetlistConfigToCloud({ songIds: defaultSetlistIds, setlistKeys: {}, sortMode: 'custom' }, userEmail);
+  await saveSetlistConfigToCloud('Chinese', { songIds: defaultSetlistIds, setlistKeys: {}, sortMode: 'custom' }, userEmail);
   return true;
+}
+
+// --- Joint Worship Events (Exclusively used inside Joint Worship Hub) ---
+
+export function subscribeJointEvents(onUpdate, onError) {
+  return onSnapshot(
+    collection(db, 'jointEvents'),
+    (snap) => {
+      const list = [];
+      snap.forEach((d) => {
+        const data = d.data();
+        list.push({
+          id: d.id,
+          title: data.title || '',
+          date: data.date || '',
+          sections: Array.isArray(data.sections) ? data.sections : ['Chinese', 'English', 'Tamil'],
+          songIds: Array.isArray(data.songIds) ? data.songIds : [],
+          eventKeys: data.eventKeys && typeof data.eventKeys === 'object' ? data.eventKeys : {},
+          cueNotes: data.cueNotes && typeof data.cueNotes === 'object' ? data.cueNotes : {},
+          roster: data.roster || '',
+          guestInviteEnabled: data.guestInviteEnabled !== false,
+          archived: data.archived === true,
+          updatedAt: data.updatedAt || 0,
+          updatedBy: data.updatedBy || ''
+        });
+      });
+      list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      onUpdate(list);
+    },
+    onError
+  );
+}
+
+export async function saveJointEventToCloud(evt, userLabel) {
+  const cleanIds = (evt.songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 100);
+  const cleanSections = (evt.sections || ['Chinese', 'English', 'Tamil']).slice(0, 10);
+  const cleanKeys = {};
+  for (const [k, v] of Object.entries(evt.eventKeys || {})) {
+    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string' && v.length > 0 && v.length <= 12) {
+      cleanKeys[k] = v;
+    }
+  }
+  const cleanCues = {};
+  for (const [k, v] of Object.entries(evt.cueNotes || {})) {
+    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string') {
+      const trimmed = v.trim().slice(0, 500);
+      if (trimmed) cleanCues[k] = trimmed;
+    }
+  }
+
+  const payload = {
+    title: String(evt.title || 'KAOG 联合敬拜').trim().slice(0, 120),
+    date: String(evt.date || '').trim().slice(0, 40),
+    sections: cleanSections,
+    songIds: cleanIds,
+    eventKeys: cleanKeys,
+    cueNotes: cleanCues,
+    roster: String(evt.roster || '').trim().slice(0, 3000),
+    guestInviteEnabled: evt.guestInviteEnabled !== false,
+    archived: evt.archived === true,
+    updatedAt: Date.now(),
+    updatedBy: String(userLabel || 'leader').slice(0, 150)
+  };
+  await setDoc(doc(db, 'jointEvents', evt.id), payload);
+}
+
+export async function deleteJointEventFromCloud(eventId) {
+  await deleteDoc(doc(db, 'jointEvents', eventId));
 }
 
 // --- Edit Request & Gmail Approval Workflow ---
@@ -377,15 +466,17 @@ export async function fetchEditRequestByUid(uid) {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
-export async function adminApproveEditor(requestDoc) {
+export async function adminApproveEditor(requestDoc, approverEmail = ADMIN_EMAIL) {
   const now = Date.now();
   await setDoc(doc(db, 'approvedEditors', requestDoc.uid), {
     uid: requestDoc.uid,
     email: requestDoc.email,
     displayName: String(requestDoc.displayName || '').slice(0, 120),
     approved: true,
+    role: 'editor',
+    leaderSection: '',
     approvedAt: now,
-    approvedBy: ADMIN_EMAIL
+    approvedBy: String(approverEmail || ADMIN_EMAIL).slice(0, 150)
   });
 
   const reqRef = doc(db, 'editRequests', requestDoc.uid);
@@ -394,12 +485,29 @@ export async function adminApproveEditor(requestDoc) {
     await updateDoc(reqRef, {
       status: 'approved',
       reviewedAt: now,
-      reviewedBy: ADMIN_EMAIL
+      reviewedBy: String(approverEmail || ADMIN_EMAIL).slice(0, 150)
     });
   }
 }
 
-export async function adminRejectRequest(uid) {
+export async function adminSetEditorRole(editorDoc, role, leaderSection = '') {
+  const validRole = role === 'section_leader' ? 'section_leader' : 'editor';
+  const validSec = validRole === 'section_leader' && ['Chinese', 'English', 'Tamil'].includes(leaderSection)
+    ? leaderSection
+    : '';
+  await setDoc(doc(db, 'approvedEditors', editorDoc.uid), {
+    uid: editorDoc.uid,
+    email: editorDoc.email,
+    displayName: String(editorDoc.displayName || '').slice(0, 120),
+    approved: true,
+    role: validRole,
+    leaderSection: validSec,
+    approvedAt: editorDoc.approvedAt || Date.now(),
+    approvedBy: ADMIN_EMAIL
+  });
+}
+
+export async function adminRejectRequest(uid, reviewerEmail = ADMIN_EMAIL) {
   const now = Date.now();
   const reqRef = doc(db, 'editRequests', uid);
   const existing = await getDoc(reqRef);
@@ -407,7 +515,7 @@ export async function adminRejectRequest(uid) {
     await updateDoc(reqRef, {
       status: 'rejected',
       reviewedAt: now,
-      reviewedBy: ADMIN_EMAIL
+      reviewedBy: String(reviewerEmail || ADMIN_EMAIL).slice(0, 150)
     });
   }
   try {
@@ -415,7 +523,7 @@ export async function adminRejectRequest(uid) {
   } catch {}
 }
 
-export async function adminRevokeEditor(uid) {
+export async function adminRevokeEditor(uid, reviewerEmail = ADMIN_EMAIL) {
   await deleteDoc(doc(db, 'approvedEditors', uid));
   const reqRef = doc(db, 'editRequests', uid);
   const existing = await getDoc(reqRef);
@@ -423,7 +531,7 @@ export async function adminRevokeEditor(uid) {
     await updateDoc(reqRef, {
       status: 'rejected',
       reviewedAt: Date.now(),
-      reviewedBy: ADMIN_EMAIL
+      reviewedBy: String(reviewerEmail || ADMIN_EMAIL).slice(0, 150)
     });
   }
 }
@@ -435,12 +543,22 @@ export function formatSectionLabel(section, otherSection = '', lang = 'zh') {
     if (section === 'Chinese') return 'Chinese';
     if (section === 'English') return 'English';
     if (section === 'Tamil') return 'Tamil';
+    if (section === 'Joint') return 'Joint';
     if (section === 'Others') return otherSection ? `Others: ${otherSection}` : 'Others';
     return section || 'N/A';
+  }
+  if (lang === 'ta') {
+    if (section === 'Chinese') return 'சீனப் பிரிவு';
+    if (section === 'English') return 'ஆங்கிலம்';
+    if (section === 'Tamil') return 'தமிழ்';
+    if (section === 'Joint') return 'இணைந்த';
+    if (section === 'Others') return otherSection ? `மற்றவை: ${otherSection}` : 'மற்றவை';
+    return section || '-';
   }
   if (section === 'Chinese') return '中文部';
   if (section === 'English') return '英文部';
   if (section === 'Tamil') return '淡米尔部';
+  if (section === 'Joint') return '联合专用';
   if (section === 'Others') return otherSection ? `其他: ${otherSection}` : '其他';
   return section || '未填写';
 }
