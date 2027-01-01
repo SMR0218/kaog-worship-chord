@@ -12,6 +12,11 @@ import {
   exportProjectionPptx
 } from './projection.js?v=28';
 import {
+  parseWhatsAppRoster,
+  extractNormalizedLeaderNames,
+  matchLeaderUsersFromDirectory
+} from './roster_parser.js?v=30';
+import {
   KEY_BUTTONS,
   getKeyIndex,
   getSemitoneDiff,
@@ -74,7 +79,7 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js?v=28';
+} from './firebase.js?v=30';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
@@ -86,7 +91,7 @@ const STORAGE_KEYS = {
 const REVIEW_SESSION_KEY = 'wc_pending_gmail_review_v1';
 const JOINT_EVENT_SESSION_KEY = 'wc_pending_joint_event_v1';
 const SUNDAY_TARGET_SESSION_KEY = 'wc_pending_sunday_target_v1';
-const LOGIN_ANIM_SESSION_PREFIX = 'wc_login_welcome_seen_v29_';
+const LOGIN_ANIM_SESSION_PREFIX = 'wc_login_welcome_seen_v30_';
 
 const WORSHIP_COVER_POOL = [
   './covers/cover-01.jpg',
@@ -187,6 +192,11 @@ const state = {
   legacyYoutubeLinks: {},
   legacyServingRoles: null,
   legacyRosterNames: {},
+  legacyServiceTheme: '',
+  legacyServiceNotes: '',
+  legacyLeaderNames: [],
+  legacyLeaderUids: [],
+  jumpLeaderTargetDate: '',
   songPrefs: {},
 
   // Serving Role & Adaptive Stage View
@@ -252,6 +262,57 @@ function isJointDirector() {
 
 function canEditSongs() {
   return Boolean(state.isAdmin || state.isApprovedEditor);
+}
+
+/**
+ * Checks whether the current active user is auto-authorized as the Worship Leader (领诗)
+ * for a specific Sunday setlist or Joint Event document (mirrors firestore.rules exactly).
+ */
+function isDesignatedLeaderForDoc(docObj) {
+  if (!docObj || !state.user || !state.myProfile || state.myProfile.kicked) return false;
+  const uids = Array.isArray(docObj.leaderUids) ? docObj.leaderUids : [];
+  if (uids.length > 0) {
+    return uids.includes(state.user.uid);
+  }
+  const names = Array.isArray(docObj.leaderNames) ? docObj.leaderNames : [];
+  if (names.length === 0) return false;
+  const myName = String(state.myProfile.name || '').trim().toLowerCase();
+  const myDisp = String(state.myProfile.displayName || state.user.displayName || '').trim().toLowerCase();
+  const myNameFirst = myName ? myName.split(/\s+/)[0] : '';
+  const myDispFirst = myDisp ? myDisp.split(/\s+/)[0] : '';
+  return (
+    (myName && names.includes(myName)) ||
+    (myDisp && names.includes(myDisp)) ||
+    (myNameFirst && names.includes(myNameFirst)) ||
+    (myDispFirst && names.includes(myDispFirst))
+  );
+}
+
+function isDesignatedCurrentSetlistLeader() {
+  if (state.mode === 'joint') {
+    const evt = getActiveJointEvent();
+    return Boolean(evt && !evt.archived && isDesignatedLeaderForDoc(evt));
+  }
+  const cfg = getActiveNormalSetlistConfig();
+  return Boolean(cfg && isDesignatedLeaderForDoc(cfg));
+}
+
+function canManageCurrentSetlist() {
+  return Boolean(canEditSongs() || isDesignatedCurrentSetlistLeader());
+}
+
+/**
+ * Finds the earliest upcoming Sunday (on or after today) where the signed-in member
+ * is assigned as the Worship Leader (领诗) in their active section.
+ */
+function findMyUpcomingLeaderDuty() {
+  if (!state.user || !state.myProfile || state.mode !== 'normal') return null;
+  const todayIso = toIsoDate(new Date());
+  const secMap = state.sundaySetlistsBySection[state.activeSection] || {};
+  const candidates = Object.values(secMap)
+    .filter((docObj) => docObj && docObj.date >= todayIso && isDesignatedLeaderForDoc(docObj))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return candidates[0] || null;
 }
 
 function canOpenAdminPanel() {
@@ -425,6 +486,10 @@ const el = {
   capoSelect: document.getElementById('capo-select'),
   keyStatusBadge: document.getElementById('key-status-badge'),
 
+  leaderDutyBanner: document.getElementById('leader-duty-banner'),
+  leaderDutyText: document.getElementById('leader-duty-text'),
+  btnJumpLeaderSunday: document.getElementById('btn-jump-leader-sunday'),
+
   roleModeBar: document.getElementById('role-mode-bar'),
   roleModeText: document.getElementById('role-mode-text'),
   btnRoleModeAction: document.getElementById('btn-role-mode-action'),
@@ -433,6 +498,7 @@ const el = {
   normalRosterDetails: document.getElementById('normal-roster-details'),
   normalRosterSummary: document.getElementById('normal-roster-summary'),
   normalRosterChips: document.getElementById('normal-roster-chips'),
+  normalServiceNotes: document.getElementById('normal-service-notes'),
 
   songCueBar: document.getElementById('song-cue-bar'),
   songCueLabel: document.getElementById('song-cue-label'),
@@ -599,7 +665,20 @@ const el = {
   sundayRosterTitle: document.getElementById('sunday-roster-title'),
   sundayRosterHint: document.getElementById('sunday-roster-hint'),
   sundayRosterForm: document.getElementById('sunday-roster-form'),
+  rosterPasteBox: document.getElementById('roster-paste-box'),
+  inputRosterPaste: document.getElementById('input-roster-paste'),
+  btnParseRoster: document.getElementById('btn-parse-roster'),
+  rosterParseStatus: document.getElementById('roster-parse-status'),
+  rosterDetectedMeta: document.getElementById('roster-detected-meta'),
+  inputRosterDate: document.getElementById('input-roster-date'),
+  inputRosterTheme: document.getElementById('input-roster-theme'),
   sundayRosterList: document.getElementById('sunday-roster-list'),
+  rosterLeaderGrantBox: document.getElementById('roster-leader-grant-box'),
+  rosterLeaderGrantStatus: document.getElementById('roster-leader-grant-status'),
+  rosterLeaderUidWrap: document.getElementById('roster-leader-uid-wrap'),
+  selectRosterLeaderUid: document.getElementById('select-roster-leader-uid'),
+  rosterServiceNotesWrap: document.getElementById('roster-service-notes-wrap'),
+  inputRosterServiceNotes: document.getElementById('input-roster-service-notes'),
   btnSaveSundayRoster: document.getElementById('btn-save-sunday-roster'),
   btnCloseSundayRoster: document.getElementById('btn-close-sunday-roster'),
   btnCancelSundayRoster: document.getElementById('btn-cancel-sunday-roster'),
@@ -838,6 +917,10 @@ function getActiveNormalSetlistConfig() {
       youtubeLinks: datedDoc.youtubeLinks || {},
       servingRoles: Array.isArray(datedDoc.servingRoles) ? datedDoc.servingRoles : null,
       rosterNames: datedDoc.rosterNames || {},
+      serviceTheme: datedDoc.serviceTheme || '',
+      serviceNotes: datedDoc.serviceNotes || '',
+      leaderNames: Array.isArray(datedDoc.leaderNames) ? datedDoc.leaderNames : [],
+      leaderUids: Array.isArray(datedDoc.leaderUids) ? datedDoc.leaderUids : [],
       isDatedDoc: true
     };
   }
@@ -850,6 +933,10 @@ function getActiveNormalSetlistConfig() {
       youtubeLinks: state.legacyYoutubeLinks || {},
       servingRoles: Array.isArray(state.legacyServingRoles) ? state.legacyServingRoles : null,
       rosterNames: state.legacyRosterNames || {},
+      serviceTheme: state.legacyServiceTheme || '',
+      serviceNotes: state.legacyServiceNotes || '',
+      leaderNames: Array.isArray(state.legacyLeaderNames) ? state.legacyLeaderNames : [],
+      leaderUids: Array.isArray(state.legacyLeaderUids) ? state.legacyLeaderUids : [],
       isDatedDoc: false
     };
   }
@@ -861,12 +948,51 @@ function getActiveNormalSetlistConfig() {
     youtubeLinks: {},
     servingRoles: null,
     rosterNames: {},
+    serviceTheme: '',
+    serviceNotes: '',
+    leaderNames: [],
+    leaderUids: [],
     isDatedDoc: false
   };
 }
 
-async function saveCurrentNormalSetlist(overrides = {}) {
-  const cur = getActiveNormalSetlistConfig();
+async function saveCurrentNormalSetlist(overrides = {}, targetDateOverride = '') {
+  const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(targetDateOverride)
+    ? targetDateOverride
+    : state.selectedSundayDate;
+  const secMap = state.sundaySetlistsBySection[state.activeSection] || {};
+  const existingTarget = secMap[targetDate];
+  const cur = existingTarget
+    ? {
+      songIds: existingTarget.songIds || [],
+      setlistKeys: existingTarget.setlistKeys || {},
+      sortMode: existingTarget.sortMode === 'alpha' ? 'alpha' : 'custom',
+      cueNotes: existingTarget.cueNotes || {},
+      youtubeLinks: existingTarget.youtubeLinks || {},
+      servingRoles: Array.isArray(existingTarget.servingRoles) ? existingTarget.servingRoles : null,
+      rosterNames: existingTarget.rosterNames || {},
+      serviceTheme: existingTarget.serviceTheme || '',
+      serviceNotes: existingTarget.serviceNotes || '',
+      leaderNames: Array.isArray(existingTarget.leaderNames) ? existingTarget.leaderNames : [],
+      leaderUids: Array.isArray(existingTarget.leaderUids) ? existingTarget.leaderUids : []
+    }
+    : (targetDate === state.selectedSundayDate
+      ? getActiveNormalSetlistConfig()
+      : {
+        songIds: [],
+        setlistKeys: {},
+        sortMode: 'custom',
+        cueNotes: {},
+        youtubeLinks: {},
+        servingRoles: null,
+        rosterNames: {},
+        serviceTheme: '',
+        serviceNotes: '',
+        leaderNames: [],
+        leaderUids: []
+      });
+
+  const isLeaderOnly = !canEditSongs();
   const merged = {
     songIds: overrides.songIds !== undefined ? overrides.songIds : cur.songIds,
     setlistKeys: overrides.setlistKeys !== undefined ? overrides.setlistKeys : cur.setlistKeys,
@@ -874,21 +1000,32 @@ async function saveCurrentNormalSetlist(overrides = {}) {
     cueNotes: overrides.cueNotes !== undefined ? overrides.cueNotes : cur.cueNotes,
     youtubeLinks: overrides.youtubeLinks !== undefined ? overrides.youtubeLinks : cur.youtubeLinks,
     servingRoles: overrides.servingRoles !== undefined ? overrides.servingRoles : cur.servingRoles,
-    rosterNames: overrides.rosterNames !== undefined ? overrides.rosterNames : cur.rosterNames
+    rosterNames: overrides.rosterNames !== undefined ? overrides.rosterNames : cur.rosterNames,
+    serviceTheme: overrides.serviceTheme !== undefined ? overrides.serviceTheme : cur.serviceTheme,
+    serviceNotes: overrides.serviceNotes !== undefined ? overrides.serviceNotes : cur.serviceNotes,
+    leaderNames: overrides.leaderNames !== undefined ? overrides.leaderNames : cur.leaderNames,
+    leaderUids: overrides.leaderUids !== undefined ? overrides.leaderUids : cur.leaderUids,
+    isDesignatedLeaderOnly: isLeaderOnly
   };
   const userEmail = state.user?.email || 'editor';
   await saveSundaySetlistForDateToCloud(
     state.activeSection,
-    state.selectedSundayDate,
+    targetDate,
     merged,
     userEmail
   );
-  if (state.selectedSundayDate === getUpcomingSundayIso()) {
-    await saveSetlistConfigToCloud(
-      state.activeSection,
-      merged,
-      userEmail
-    );
+  if (targetDate === getUpcomingSundayIso()) {
+    try {
+      await saveSetlistConfigToCloud(
+        state.activeSection,
+        merged,
+        userEmail
+      );
+    } catch (err) {
+      // If a designated Sunday leader only has permission on sundaySetlists/{docId} and config/setlist hasn't synced leaderNames yet, don't block the Sunday save
+      if (!isLeaderOnly) throw err;
+      console.warn('Legacy setlist mirror skipped for designated leader:', err);
+    }
   }
 }
 
@@ -985,23 +1122,105 @@ function closeServingRoleModal() {
   el.servingRoleModal.hidden = true;
 }
 
+function updateRosterLeaderGrantPreview() {
+  const leaderInput = el.sundayRosterList.querySelector('input[data-roster-name="leader"]');
+  const leaderText = (leaderInput?.value || '').trim();
+  const leaderNames = extractNormalizedLeaderNames(leaderText);
+  const canEdit = canEditSongs();
+
+  if (!canEdit) {
+    el.rosterLeaderGrantBox.hidden = true;
+    return;
+  }
+  el.rosterLeaderGrantBox.hidden = false;
+
+  if (leaderNames.length === 0) {
+    el.rosterLeaderGrantStatus.textContent = state.ui.lang === 'en'
+      ? 'Enter a Worship Leader name above to automatically grant them song-selection & key-broadcast access for this Sunday.'
+      : '填写上方「领诗」姓名后，保存时将自动赋予该领诗本主日的选歌、排歌单、广播定调与写提示权限。';
+    el.rosterLeaderUidWrap.hidden = !state.isAdmin;
+    return;
+  }
+
+  const matchedUsers = state.isAdmin ? matchLeaderUsersFromDirectory(leaderNames, state.allUsers) : [];
+  if (state.isAdmin && el.selectRosterLeaderUid) {
+    el.rosterLeaderUidWrap.hidden = false;
+    // Auto-select best matched member if dropdown is still on auto
+    if (matchedUsers.length > 0 && !el.selectRosterLeaderUid.dataset.userTouched) {
+      el.selectRosterLeaderUid.value = matchedUsers[0].uid;
+    }
+    const chosenUid = el.selectRosterLeaderUid.value;
+    const chosenUser = chosenUid ? state.allUsers.find((u) => u.uid === chosenUid) : null;
+    if (chosenUser) {
+      el.rosterLeaderGrantStatus.innerHTML =
+        `✅ 已匹配账号 <strong>${escapeHtml(chosenUser.name || chosenUser.displayName)}</strong> (${escapeHtml(chosenUser.email)}) — 保存后将自动解锁本主日<strong>选歌、排歌单与设主日定调</strong>权限！`;
+      return;
+    }
+  } else {
+    el.rosterLeaderUidWrap.hidden = true;
+  }
+
+  el.rosterLeaderGrantStatus.innerHTML =
+    `✅ 已按领诗姓名 <strong>${escapeHtml(leaderText)}</strong> 自动预设权限 — 对方使用含此名字的账号登录后，将自动解锁本主日<strong>选歌、排歌单与定调</strong>权限！`;
+}
+
+function populateRosterLeaderUidDropdown(existingUids = []) {
+  if (!el.selectRosterLeaderUid) return;
+  el.selectRosterLeaderUid.innerHTML = '';
+  delete el.selectRosterLeaderUid.dataset.userTouched;
+
+  const autoOpt = document.createElement('option');
+  autoOpt.value = '';
+  autoOpt.textContent = '✨ 按领诗姓名自动匹配（未注册也能提前授权）';
+  el.selectRosterLeaderUid.appendChild(autoOpt);
+
+  if (!state.isAdmin || !Array.isArray(state.allUsers)) return;
+  const activeUsers = state.allUsers.filter((u) => u && !u.kicked);
+  for (const u of activeUsers) {
+    const opt = document.createElement('option');
+    opt.value = u.uid;
+    const sec = formatSectionLabel(u.section, u.otherSection, 'zh');
+    opt.textContent = `${u.name || u.displayName || u.email} · ${sec} (${u.email})`;
+    if (existingUids.includes(u.uid)) opt.selected = true;
+    el.selectRosterLeaderUid.appendChild(opt);
+  }
+}
+
 function openSundayRosterModal() {
   if (state.mode === 'joint') {
     const evt = getActiveJointEvent();
     if (evt) openJointEventModal(evt);
     return;
   }
-  const canEdit = canEditSongs();
+  const canManage = canManageCurrentSetlist();
+  const fullEditor = canEditSongs();
+  const cfg = getActiveNormalSetlistConfig();
   const dmy = formatDmyDate(state.selectedSundayDate);
   const { roles, rosterNames } = getActiveServiceRosterData();
   const activeSet = new Set(roles);
 
-  el.sundayRosterTitle.textContent = `${tr('sundayRosterTitle')} (${dmy})`;
-  el.sundayRosterHint.textContent = canEdit
+  el.sundayRosterTitle.textContent = `${tr('sundayRosterTitle')} (${dmy}${cfg.serviceTheme ? ' · ' + cfg.serviceTheme : ''})`;
+  el.sundayRosterHint.textContent = canManage
     ? tr('sundayRosterHint')
     : (state.ui.lang === 'en' ? `Active serving roster for ${dmy} (arranged by worship leader):` : `${dmy} 本主日服侍安排（由领诗设定）：`);
+
+  el.rosterPasteBox.hidden = !canManage;
+  el.inputRosterPaste.value = '';
+  el.rosterParseStatus.textContent = '粘贴 WhatsApp 服侍表后点右侧按钮自动填表，下方仍可自由微调';
+  el.rosterParseStatus.classList.remove('ok');
+
+  el.rosterDetectedMeta.hidden = !canManage;
+  el.inputRosterDate.value = state.selectedSundayDate;
+  el.inputRosterDate.disabled = !fullEditor;
+  el.inputRosterTheme.value = cfg.serviceTheme || '';
+  el.inputRosterTheme.disabled = !canManage;
+
+  el.inputRosterServiceNotes.value = cfg.serviceNotes || '';
+  el.inputRosterServiceNotes.disabled = !canManage;
+  el.rosterServiceNotesWrap.hidden = !(canManage || (cfg.serviceNotes || '').trim());
+
   el.btnSaveSundayRoster.textContent = tr('sundayRosterSave');
-  el.btnSaveSundayRoster.hidden = !canEdit;
+  el.btnSaveSundayRoster.hidden = !canManage;
   el.sundayRosterList.innerHTML = '';
 
   for (const roleKey of ALL_SERVING_ROLES) {
@@ -1010,15 +1229,26 @@ function openSundayRosterModal() {
     row.className = 'roster-row';
     row.innerHTML = `
       <label class="roster-row-check">
-        <input type="checkbox" name="sundayRosterRole" value="${roleKey}"${activeSet.has(roleKey) ? ' checked' : ''}${canEdit ? '' : ' disabled'} />
+        <input type="checkbox" name="sundayRosterRole" value="${roleKey}"${activeSet.has(roleKey) ? ' checked' : ''}${canManage ? '' : ' disabled'} />
         <span>${meta.icon} ${escapeHtml(tr(meta.titleKey))}</span>
       </label>
       <input type="text" class="roster-row-input" data-roster-name="${roleKey}" maxlength="80"
         placeholder="${state.ui.lang === 'en' ? 'Member name (optional)' : '服侍同工姓名（选填）'}"
-        value="${escapeHtml(rosterNames[roleKey] || '')}"${canEdit ? '' : ' disabled'} />
+        value="${escapeHtml(rosterNames[roleKey] || '')}"${canManage ? '' : ' disabled'} />
     `;
+    const nameInput = row.querySelector('input[data-roster-name]');
+    const checkBox = row.querySelector('input[name="sundayRosterRole"]');
+    if (nameInput && checkBox) {
+      nameInput.addEventListener('input', () => {
+        if (nameInput.value.trim()) checkBox.checked = true;
+        if (roleKey === 'leader') updateRosterLeaderGrantPreview();
+      });
+    }
     el.sundayRosterList.appendChild(row);
   }
+
+  populateRosterLeaderUidDropdown(cfg.leaderUids || []);
+  updateRosterLeaderGrantPreview();
   el.sundayRosterModal.hidden = false;
 }
 
@@ -1491,6 +1721,10 @@ function subscribeToActiveSectionSetlist() {
         state.legacyYoutubeLinks = cfg.youtubeLinks || {};
         state.legacyServingRoles = Array.isArray(cfg.servingRoles) ? cfg.servingRoles : null;
         state.legacyRosterNames = cfg.rosterNames || {};
+        state.legacyServiceTheme = cfg.serviceTheme || '';
+        state.legacyServiceNotes = cfg.serviceNotes || '';
+        state.legacyLeaderNames = Array.isArray(cfg.leaderNames) ? cfg.leaderNames : [];
+        state.legacyLeaderUids = Array.isArray(cfg.leaderUids) ? cfg.leaderUids : [];
       } else {
         state.legacySetlist = targetSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
         state.legacySetlistKeys = {};
@@ -1499,6 +1733,10 @@ function subscribeToActiveSectionSetlist() {
         state.legacyYoutubeLinks = {};
         state.legacyServingRoles = null;
         state.legacyRosterNames = {};
+        state.legacyServiceTheme = '';
+        state.legacyServiceNotes = '';
+        state.legacyLeaderNames = [];
+        state.legacyLeaderUids = [];
       }
       saveOfflineSnapshot();
       if (state.mode === 'normal') {
@@ -2520,10 +2758,16 @@ function renderUserRoleUi() {
 
   const pendingCount = getScopedPendingEditRequests().length;
   const showAdmin = canOpenAdminPanel();
+  const canManageSet = canManageCurrentSetlist();
   el.btnOpenAdmin.hidden = !showAdmin;
   el.btnOpenAdminSidebar.hidden = !showAdmin;
   el.btnResetDefaults.hidden = !(state.isAdmin && state.mode === 'normal' && state.activeSection === 'Chinese');
-  el.btnBroadcastKey.hidden = !canEdit;
+  el.btnBroadcastKey.hidden = !canManageSet;
+
+  if (!canEdit && isDesignatedCurrentSetlistLeader()) {
+    el.userRoleBadge.textContent = state.ui.lang === 'en' ? '🎙 Sunday Worship Leader' : '🎙 本主日领诗（可排歌定调）';
+    el.userRoleBadge.classList.add('role-editor');
+  }
 
   el.adminPendingBadge.textContent = String(pendingCount);
   el.adminPendingBadge.hidden = pendingCount === 0;
@@ -2700,7 +2944,10 @@ function createSongListItem(song, { isSetlistMode, isJoint, sortMode, index, tot
   const actions = document.createElement('div');
   actions.className = 'song-item-actions';
 
-  if (canEditSongs()) {
+  const canManageSet = canManageCurrentSetlist();
+  const canEditLib = canEditSongs();
+
+  if (canManageSet) {
     if (isSetlistMode) {
       if (isJoint || sortMode === 'custom') {
         const upBtn = makeMiniBtn('↑', 'Up', () => moveSetlistItem(index, -1));
@@ -2721,9 +2968,12 @@ function createSongListItem(song, { isSetlistMode, isJoint, sortMode, index, tot
         () => toggleSetlist(song.id),
         inSetlist ? 'in-setlist' : ''
       );
-      const editBtn = makeMiniBtn('✎', 'Edit', () => openSongModal(song));
-      const delBtn = makeMiniBtn('🗑', 'Move to Trash', () => deleteSong(song.id), 'danger');
-      actions.append(setBtn, editBtn, delBtn);
+      actions.append(setBtn);
+      if (canEditLib) {
+        const editBtn = makeMiniBtn('✎', 'Edit', () => openSongModal(song));
+        const delBtn = makeMiniBtn('🗑', 'Move to Trash', () => deleteSong(song.id), 'danger');
+        actions.append(editBtn, delBtn);
+      }
     }
   }
 
@@ -2882,30 +3132,67 @@ function renderStage() {
     el.roleModeBar.hidden = true;
   }
 
-  // Render Normal Sunday Roster summary (strictly Normal Mode only!)
+  // Render Designated Sunday Worship Leader Auto-Permission Banner (Normal Mode only)
   const normalCfg = !isJoint ? getActiveNormalSetlistConfig() : null;
+  if (!isJoint) {
+    const isLeadingSelected = isDesignatedCurrentSetlistLeader();
+    const upcomingDuty = findMyUpcomingLeaderDuty();
+    if (isLeadingSelected && !canEditSongs()) {
+      const dmy = formatDmyDate(state.selectedSundayDate);
+      const themeTag = normalCfg?.serviceTheme ? ` ${normalCfg.serviceTheme}` : '';
+      el.leaderDutyBanner.hidden = false;
+      el.leaderDutyText.textContent = isEn
+        ? `🎙 You are the Worship Leader for ${dmy}${themeTag} — Song selection, Sunday Key broadcast, cues & roster are unlocked!`
+        : `🎙 您是 ${dmy}${themeTag} 的主日领诗 · 已自动解锁本主日选歌、排歌单、主日定调与服侍表权限！`;
+      el.btnJumpLeaderSunday.hidden = true;
+      state.jumpLeaderTargetDate = '';
+    } else if (upcomingDuty && upcomingDuty.date !== state.selectedSundayDate && !canEditSongs()) {
+      const dmy = formatDmyDate(upcomingDuty.date);
+      const themeTag = upcomingDuty.serviceTheme ? ` ${upcomingDuty.serviceTheme}` : '';
+      el.leaderDutyBanner.hidden = false;
+      el.leaderDutyText.textContent = isEn
+        ? `🎙 You are scheduled as Worship Leader on ${dmy}${themeTag}`
+        : `🎙 您被安排为 ${dmy}${themeTag} 的主日领诗`;
+      el.btnJumpLeaderSunday.textContent = isEn ? 'Arrange Setlist →' : '直达排歌定调 →';
+      el.btnJumpLeaderSunday.hidden = false;
+      state.jumpLeaderTargetDate = upcomingDuty.date;
+    } else {
+      el.leaderDutyBanner.hidden = true;
+      state.jumpLeaderTargetDate = '';
+    }
+  } else {
+    el.leaderDutyBanner.hidden = true;
+    state.jumpLeaderTargetDate = '';
+  }
+
+  // Render Normal Sunday Roster summary (strictly Normal Mode only!)
   if (!isJoint && normalCfg) {
     const hasRosterInfo = (Array.isArray(normalCfg.servingRoles) && normalCfg.servingRoles.length > 0) ||
-      Object.keys(normalCfg.rosterNames || {}).length > 0;
+      Object.keys(normalCfg.rosterNames || {}).length > 0 ||
+      Boolean((normalCfg.serviceNotes || '').trim());
     el.normalRosterDetails.hidden = !hasRosterInfo;
     if (hasRosterInfo) {
       const { roles, rosterNames } = getActiveServiceRosterData();
       const dmy = formatDmyDate(state.selectedSundayDate);
+      const themeStr = normalCfg.serviceTheme ? ` · ${normalCfg.serviceTheme}` : '';
       el.normalRosterSummary.textContent = isEn
-        ? `📋 Sunday Serving Roster (${dmy} · ${roles.length} roles)`
-        : `📋 本主日服侍表（${dmy} · 共 ${roles.length} 个岗位）`;
+        ? `📋 Sunday Serving Roster (${dmy}${themeStr} · ${roles.length} roles)`
+        : `📋 本主日服侍表（${dmy}${themeStr} · 共 ${roles.length} 个岗位）`;
       el.normalRosterChips.innerHTML = roles.map((rKey) => {
         const meta = SERVING_ROLE_META[rKey];
         const name = (rosterNames[rKey] || '').trim();
         return `<span class="roster-chip">${meta ? meta.icon : ''} ${escapeHtml(getRoleLabel(rKey))}${name ? `：<strong>${escapeHtml(name)}</strong>` : ''}</span>`;
       }).join('');
+      const notes = (normalCfg.serviceNotes || '').trim();
+      el.normalServiceNotes.hidden = !notes;
+      el.normalServiceNotes.textContent = notes;
     }
   } else {
     el.normalRosterDetails.hidden = true;
   }
 
   // Unified Per-Song Cue Note & YouTube Practice Reference Bar (works in BOTH Normal Sunday & Joint Event!)
-  const canEdit = canEditSongs();
+  const canManageSet = canManageCurrentSetlist();
   const activeCue = isJoint
     ? (activeEvt?.cueNotes?.[song.id] || '').trim()
     : (normalCfg?.cueNotes?.[song.id] || '').trim();
@@ -2914,14 +3201,14 @@ function renderStage() {
     : (normalCfg?.youtubeLinks?.[song.id] || '').trim();
   const safeYt = sanitizeSafeHttpUrl(rawYt);
 
-  const showCueBar = (!isJoint || Boolean(activeEvt)) && (Boolean(activeCue) || Boolean(safeYt) || canEdit);
+  const showCueBar = (!isJoint || Boolean(activeEvt)) && (Boolean(activeCue) || Boolean(safeYt) || canManageSet);
   el.songCueBar.hidden = !showCueBar;
   if (showCueBar) {
     el.songCueText.textContent = activeCue || (isEn ? 'No cue note yet — add flow cue or practice link' : '暂无转场提示，点击右侧可添加给乐队的备注或原曲链接');
     el.linkSongYt.hidden = !safeYt;
     if (safeYt) el.linkSongYt.href = safeYt;
-    el.btnEditSongCue.hidden = !canEdit;
-    el.btnEditSongYt.hidden = !canEdit;
+    el.btnEditSongCue.hidden = !canManageSet;
+    el.btnEditSongYt.hidden = !canManageSet;
   }
 
   // Bass Root Mode uses sounding key directly (Bass guitar never uses guitar Capo!)
@@ -3078,7 +3365,7 @@ function navigateSong(delta) {
 }
 
 async function toggleSetlist(songId) {
-  if (!requireEditPermission()) return;
+  if (!requireSetlistManagePermission()) return;
 
   if (state.mode === 'joint') {
     const activeEvt = getActiveJointEvent();
@@ -3101,7 +3388,8 @@ async function toggleSetlist(songId) {
     try {
       await saveJointEventToCloud(
         { ...activeEvt, songIds: nextIds, eventKeys: nextKeys, cueNotes: nextCues },
-        state.user.email
+        state.user.email,
+        { isDesignatedLeaderOnly: !canEditSongs() }
       );
       showToast(
         idx >= 0
@@ -3144,7 +3432,7 @@ async function toggleSetlist(songId) {
 }
 
 async function moveSetlistItem(index, delta) {
-  if (!requireEditPermission()) return;
+  if (!requireSetlistManagePermission()) return;
   const validIds = getOrderedSetlistSongs().map((s) => s.id);
   const target = index + delta;
   if (target < 0 || target >= validIds.length) return;
@@ -3156,7 +3444,11 @@ async function moveSetlistItem(index, delta) {
     if (state.mode === 'joint') {
       const activeEvt = getActiveJointEvent();
       if (!activeEvt) return;
-      await saveJointEventToCloud({ ...activeEvt, songIds: validIds }, state.user.email);
+      await saveJointEventToCloud(
+        { ...activeEvt, songIds: validIds },
+        state.user.email,
+        { isDesignatedLeaderOnly: !canEditSongs() }
+      );
     } else {
       const curCfg = getActiveNormalSetlistConfig();
       await saveCurrentNormalSetlist({
@@ -3203,6 +3495,12 @@ async function deleteSong(songId) {
 
 function requireEditPermission() {
   if (canEditSongs()) return true;
+  openRequestEditModal();
+  return false;
+}
+
+function requireSetlistManagePermission() {
+  if (canManageCurrentSetlist()) return true;
   openRequestEditModal();
   return false;
 }
@@ -3327,7 +3625,7 @@ function openShareQrModal(kind) {
     const meta = SERVING_ROLE_META[rKey];
     return `<span class="roster-chip">${meta ? meta.icon : ''} ${escapeHtml(getRoleLabel(rKey))}</span>`;
   }).join('');
-  el.btnShareEditRoster.hidden = !canEditSongs();
+  el.btnShareEditRoster.hidden = !canManageCurrentSetlist();
   el.btnShareEditRoster.textContent = state.ui.lang === 'en' ? '📋 Edit Serving Roles' : '📋 调整本场服侍岗位表';
 
   el.eventShareModal.hidden = false;
@@ -4183,15 +4481,72 @@ function bindEvents() {
     );
   });
 
-  // Sunday Serving Roster Editor Modal
+  // Designated Sunday Worship Leader Quick-Jump button
+  el.btnJumpLeaderSunday.addEventListener('click', () => {
+    if (!state.jumpLeaderTargetDate) return;
+    state.selectedSundayDate = state.jumpLeaderTargetDate;
+    state.ui.activeTab = 'setlist';
+    ensureCurrentSongSelected();
+    renderAll();
+    showToast(`🎙 已切换至 ${formatDmyDate(state.selectedSundayDate)}，您现在可以自由排歌与设主日定调！`);
+  });
+
+  // Sunday Serving Roster Editor Modal + Smart WhatsApp Roster Paste Parser!
   el.btnCloseSundayRoster.addEventListener('click', closeSundayRosterModal);
   el.btnCancelSundayRoster.addEventListener('click', closeSundayRosterModal);
   el.sundayRosterModal.addEventListener('click', (e) => {
     if (e.target === el.sundayRosterModal) closeSundayRosterModal();
   });
+
+  el.selectRosterLeaderUid.addEventListener('change', () => {
+    el.selectRosterLeaderUid.dataset.userTouched = '1';
+    updateRosterLeaderGrantPreview();
+  });
+
+  el.btnParseRoster.addEventListener('click', () => {
+    const raw = el.inputRosterPaste.value.trim();
+    if (!raw) {
+      showToast('请先粘贴 WhatsApp 服侍表文字');
+      el.inputRosterPaste.focus();
+      return;
+    }
+    const parsed = parseWhatsAppRoster(raw);
+    if (parsed.dateIso) {
+      el.inputRosterDate.value = parsed.dateIso;
+    }
+    if (parsed.serviceTheme) {
+      el.inputRosterTheme.value = parsed.serviceTheme;
+    }
+    if (parsed.serviceNotes) {
+      el.inputRosterServiceNotes.value = parsed.serviceNotes;
+    }
+
+    const detectedSet = new Set(parsed.servingRoles);
+    el.sundayRosterList.querySelectorAll('.roster-row').forEach((row) => {
+      const cb = row.querySelector('input[name="sundayRosterRole"]');
+      const inp = row.querySelector('input[data-roster-name]');
+      if (!cb || !inp) return;
+      const roleKey = cb.value;
+      const hasRole = detectedSet.has(roleKey);
+      cb.checked = hasRole;
+      inp.value = parsed.rosterNames[roleKey] || '';
+    });
+
+    // Reset manual dropdown touch so auto-matching picks the newly detected worship leader!
+    delete el.selectRosterLeaderUid.dataset.userTouched;
+    el.selectRosterLeaderUid.value = '';
+    updateRosterLeaderGrantPreview();
+
+    const dateBadge = parsed.dateIso ? `日期 ${formatDmyDate(parsed.dateIso)}${parsed.serviceTheme ? ' ' + parsed.serviceTheme : ''} · ` : '';
+    const leaderBadge = parsed.rosterNames.leader ? ` · 领诗 ${parsed.rosterNames.leader} 将自动获授权` : '';
+    el.rosterParseStatus.textContent = `✅ 已自动识别：${dateBadge}共 ${parsed.matchedCount} 个音乐岗位${leaderBadge}（下方仍可自由微调）`;
+    el.rosterParseStatus.classList.add('ok');
+    showToast(`⚡ 已自动分配 ${parsed.matchedCount} 个服侍岗位！确认无误后点底部「保存」即可`);
+  });
+
   el.sundayRosterForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!requireEditPermission()) return;
+    if (!requireSetlistManagePermission()) return;
     const checkedRoles = [...el.sundayRosterList.querySelectorAll('input[name="sundayRosterRole"]:checked')].map((c) => c.value);
     const nextRoles = checkedRoles.length > 0 ? checkedRoles : [...ALL_SERVING_ROLES];
     const nextRosterNames = {};
@@ -4200,17 +4555,53 @@ function bindEvents() {
       const v = inp.value.trim();
       if (k && v) nextRosterNames[k] = v;
     });
+
+    const targetDate = (canEditSongs() && /^\d{4}-\d{2}-\d{2}$/.test(el.inputRosterDate.value))
+      ? el.inputRosterDate.value
+      : state.selectedSundayDate;
+    const serviceTheme = el.inputRosterTheme.value.trim().slice(0, 80);
+    const serviceNotes = el.inputRosterServiceNotes.value.trim().slice(0, 1500);
+
+    // Compute auto-granted Worship Leader authorization fields (Admin / Editor only!)
+    let nextLeaderNames;
+    let nextLeaderUids;
+    if (canEditSongs()) {
+      nextLeaderNames = extractNormalizedLeaderNames(nextRosterNames.leader || '');
+      const selectedUid = (el.selectRosterLeaderUid?.value || '').trim();
+      if (selectedUid) {
+        nextLeaderUids = [selectedUid];
+      } else if (state.isAdmin && nextLeaderNames.length > 0) {
+        nextLeaderUids = matchLeaderUsersFromDirectory(nextLeaderNames, state.allUsers).map((u) => u.uid);
+      } else {
+        nextLeaderUids = [];
+      }
+    }
+
     el.btnSaveSundayRoster.disabled = true;
     try {
-      await saveCurrentNormalSetlist({
-        servingRoles: nextRoles,
-        rosterNames: nextRosterNames
-      });
+      await saveCurrentNormalSetlist(
+        {
+          servingRoles: nextRoles,
+          rosterNames: nextRosterNames,
+          serviceTheme,
+          serviceNotes,
+          ...(canEditSongs() ? { leaderNames: nextLeaderNames, leaderUids: nextLeaderUids } : {})
+        },
+        targetDate
+      );
+      if (targetDate !== state.selectedSundayDate) {
+        state.selectedSundayDate = targetDate;
+      }
       closeSundayRosterModal();
+      renderAll();
+      const dmy = formatDmyDate(targetDate);
+      const leaderMsg = nextRosterNames.leader
+        ? `，已自动授权当天领诗「${nextRosterNames.leader}」选歌与定调！`
+        : '（扫码者将只看到已勾选的岗位）';
       showToast(
         state.ui.lang === 'en'
-          ? `Saved ${formatDmyDate(state.selectedSundayDate)} serving roster (${nextRoles.length} roles)`
-          : `已保存 ${formatDmyDate(state.selectedSundayDate)} 服侍岗位表（${nextRoles.length} 个岗位，扫码者将看到此表）`
+          ? `Saved ${dmy} serving roster (${nextRoles.length} roles)`
+          : `已保存 ${dmy}${serviceTheme ? ' ' + serviceTheme : ''} 服侍表（${nextRoles.length} 个岗位）${leaderMsg}`
       );
     } catch (err) {
       console.error(err);
@@ -4332,7 +4723,7 @@ function bindEvents() {
 
   // Unified Per-Song Cue Note & YouTube Practice Link Quick Edit (Normal Sunday + Joint Event)
   el.btnEditSongCue.addEventListener('click', async () => {
-    if (!requireEditPermission()) return;
+    if (!requireSetlistManagePermission()) return;
     const song = getCurrentSong();
     if (!song) return;
     const isJoint = state.mode === 'joint';
@@ -4350,7 +4741,11 @@ function bindEvents() {
     else delete nextCues[song.id];
     try {
       if (isJoint) {
-        await saveJointEventToCloud({ ...evt, cueNotes: nextCues }, state.user.email);
+        await saveJointEventToCloud(
+          { ...evt, cueNotes: nextCues },
+          state.user.email,
+          { isDesignatedLeaderOnly: !canEditSongs() }
+        );
       } else {
         await saveCurrentNormalSetlist({ cueNotes: nextCues });
       }
@@ -4362,7 +4757,7 @@ function bindEvents() {
   });
 
   el.btnEditSongYt.addEventListener('click', async () => {
-    if (!requireEditPermission()) return;
+    if (!requireSetlistManagePermission()) return;
     const song = getCurrentSong();
     if (!song) return;
     const isJoint = state.mode === 'joint';
@@ -4386,7 +4781,11 @@ function bindEvents() {
     else delete nextLinks[song.id];
     try {
       if (isJoint) {
-        await saveJointEventToCloud({ ...evt, youtubeLinks: nextLinks }, state.user.email);
+        await saveJointEventToCloud(
+          { ...evt, youtubeLinks: nextLinks },
+          state.user.email,
+          { isDesignatedLeaderOnly: !canEditSongs() }
+        );
       } else {
         await saveCurrentNormalSetlist({ youtubeLinks: nextLinks });
       }
@@ -4602,7 +5001,7 @@ function bindEvents() {
     if (state.mode === 'joint') return;
     const curCfg = getActiveNormalSetlistConfig();
     const nextMode = curCfg.sortMode === 'alpha' ? 'custom' : 'alpha';
-    if (canEditSongs()) {
+    if (canManageCurrentSetlist()) {
       try {
         await saveCurrentNormalSetlist({
           songIds: curCfg.songIds,
@@ -4627,7 +5026,7 @@ function bindEvents() {
 
   // Broadcast Sunday Key (Normal Mode — scoped to selectedSundayDate!) OR Event Key (Joint Worship Mode)
   el.btnBroadcastKey.addEventListener('click', async () => {
-    if (!requireEditPermission()) return;
+    if (!requireSetlistManagePermission()) return;
     const song = getCurrentSong();
     if (!song) return;
     const keys = getEffectiveSongKeys(song);
@@ -4641,7 +5040,11 @@ function bindEvents() {
       const nextKeys = { ...(evt.eventKeys || {}), [song.id]: keys.soundingKey };
       const nextIds = (evt.songIds || []).includes(song.id) ? evt.songIds : [...(evt.songIds || []), song.id];
       try {
-        await saveJointEventToCloud({ ...evt, songIds: nextIds, eventKeys: nextKeys }, state.user.email);
+        await saveJointEventToCloud(
+          { ...evt, songIds: nextIds, eventKeys: nextKeys },
+          state.user.email,
+          { isDesignatedLeaderOnly: !canEditSongs() }
+        );
         getSongPref(song.id).transpose = null;
         saveSongPrefs();
         showToast(`📢 已设为本场活动定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`);
@@ -5205,24 +5608,26 @@ async function init() {
     !el.loginWelcomeOverlay ||
     !el.btnWelcomeEnter ||
     !el.riCoversLayer ||
+    !el.btnParseRoster ||
+    !el.leaderDutyBanner ||
     !el.servingRoleModal ||
     !el.sundayRosterModal ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v29') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v29', '1');
+      if (sessionStorage.getItem('wc_html_heal_v30') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v30', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=29`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=30`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v29'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v30'); } catch {}
   }
 
   capturePendingUrlParams();
