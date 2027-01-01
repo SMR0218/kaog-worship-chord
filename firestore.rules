@@ -36,6 +36,13 @@ rules_version = '2';
 //     Has all Approved Editor capabilities plus exclusive authority (alongside
 //     Super Admin) to soft-archive, restore, dismiss restore prompts, or edit
 //     archived jointEvents (hard delete remains Super Admin only).
+//   - Designated Sunday / Event Leader: Active Member (completed profile, not
+//     kicked) matched to a specific config/{docId}, sundaySetlists/{docId}, or
+//     active (non-archived) jointEvents/{eventId} document via bound leaderUids
+//     (strict precedence when non-empty) or normalized leaderNames fallback.
+//     Scoped to update ONLY setlist/roster management fields on that specific
+//     document; cannot modify section/date/title/sections/leaderNames/leaderUids
+//     or archive fields, cannot create new documents, and cannot delete.
 //   - Kicked User: User with users/{uid}.kicked == true; blocked from reading
 //     songs/config/sundaySetlists/jointEvents, editing, acting as
 //     section_leader or joint_director, submitting or re-applying editRequests,
@@ -68,6 +75,10 @@ rules_version = '2';
 //   - youtubeLinks: map<songId, url> (optional, size <= 200, keys 1..128, values 0..300) - Per-song practice reference URLs
 //   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for the setlist
 //   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
+//   - serviceTheme: string (optional, 0..80 chars) - Service theme label (e.g., "异象主日")
+//   - serviceNotes: string (optional, 0..1500 chars) - Full non-band Sunday rundown notes
+//   - leaderNames: list of strings (optional, size <= 5, each 2..60 chars, immutable for designated leaders) - Lowercase normalized worship leader names
+//   - leaderUids: list of strings (optional, size <= 5, each 1..128 chars, immutable for designated leaders) - Verified Firebase UIDs of designated worship leaders
 //
 // Collection: sundaySetlists
 // Document ID: {section}_{YYYY-MM-DD} (e.g., Chinese_2027-01-10, English_2027-01-10, Tamil_2027-01-10)
@@ -84,6 +95,10 @@ rules_version = '2';
 //   - youtubeLinks: map<songId, url> (optional, size <= 200, keys 1..128, values 0..300) - Per-song practice reference URLs
 //   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for that Sunday
 //   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
+//   - serviceTheme: string (optional, 0..80 chars) - Service theme label (e.g., "异象主日")
+//   - serviceNotes: string (optional, 0..1500 chars) - Full non-band Sunday rundown notes
+//   - leaderNames: list of strings (optional, size <= 5, each 2..60 chars, immutable for designated leaders) - Lowercase normalized worship leader names
+//   - leaderUids: list of strings (optional, size <= 5, each 1..128 chars, immutable for designated leaders) - Verified Firebase UIDs of designated worship leaders
 //
 // Collection: jointEvents
 // Document ID: {eventId} (string, 1..128 chars)
@@ -100,6 +115,10 @@ rules_version = '2';
 //   - roster: string (optional, 0..3000 chars) - Serving team roster / notes
 //   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for the event
 //   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
+//   - serviceTheme: string (optional, 0..80 chars) - Service theme label
+//   - serviceNotes: string (optional, 0..1500 chars) - Full non-band rundown notes
+//   - leaderNames: list of strings (optional, size <= 5, each 2..60 chars, immutable for designated leaders) - Lowercase normalized worship leader names
+//   - leaderUids: list of strings (optional, size <= 5, each 1..128 chars, immutable for designated leaders) - Verified Firebase UIDs of designated worship leaders
 //   - guestInviteEnabled: bool (optional) - Whether guest invite UI flag is enabled
 //   - archived: bool (optional, must be false/absent on create; archive/restore restricted to Super Admin / joint_director)
 //   - archivedAt: int (> 0) or timestamp (optional, archive/restore restricted to Super Admin / joint_director)
@@ -242,6 +261,33 @@ service cloud.firestore {
       return isAdmin() || isApprovedEditor();
     }
 
+    function matchesLeaderName(leaderNames) {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let rawName = u.get('name', '');
+      let rawDisplayName = u.get('displayName', '');
+      let cleanName = rawName is string ? rawName.trim().lower() : '';
+      let cleanDisplay = rawDisplayName is string ? rawDisplayName.trim().lower() : '';
+      return (cleanName.size() >= 2 && cleanName in leaderNames)
+        || (cleanDisplay.size() >= 2 && cleanDisplay in leaderNames)
+        || (cleanName.size() >= 2 && cleanName.split(' ')[0].size() >= 2 && cleanName.split(' ')[0] in leaderNames)
+        || (cleanDisplay.size() >= 2 && cleanDisplay.split(' ')[0].size() >= 2 && cleanDisplay.split(' ')[0] in leaderNames);
+    }
+
+    function isDesignatedSetlistLeader(docData) {
+      let hasBoundUids = 'leaderUids' in docData
+        && docData.leaderUids is list
+        && docData.leaderUids.size() > 0;
+      let hasLeaderNames = 'leaderNames' in docData
+        && docData.leaderNames is list
+        && docData.leaderNames.size() > 0;
+      return hasCompletedActiveProfile()
+        && (
+          hasBoundUids
+            ? (request.auth.uid in docData.leaderUids)
+            : (hasLeaderNames && matchesLeaderName(docData.leaderNames))
+        );
+    }
+
     // ===============================================================
     // Helper Functions — Field & Type Validation
     // ===============================================================
@@ -308,6 +354,26 @@ service cloud.firestore {
         && (listVal.size() < 10 || isValidString(listVal[9], 1, 40))
         && (listVal.size() < 11 || isValidString(listVal[10], 1, 40))
         && (listVal.size() < 12 || isValidString(listVal[11], 1, 40));
+    }
+
+    function isValidLeaderNamesList(listVal) {
+      return listVal is list
+        && listVal.size() <= 5
+        && (listVal.size() < 1 || (isValidString(listVal[0], 2, 60) && listVal[0].trim().size() >= 2))
+        && (listVal.size() < 2 || (isValidString(listVal[1], 2, 60) && listVal[1].trim().size() >= 2))
+        && (listVal.size() < 3 || (isValidString(listVal[2], 2, 60) && listVal[2].trim().size() >= 2))
+        && (listVal.size() < 4 || (isValidString(listVal[3], 2, 60) && listVal[3].trim().size() >= 2))
+        && (listVal.size() < 5 || (isValidString(listVal[4], 2, 60) && listVal[4].trim().size() >= 2));
+    }
+
+    function isValidLeaderUidsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 5
+        && (listVal.size() < 1 || (isValidString(listVal[0], 1, 128) && listVal[0].trim().size() >= 1))
+        && (listVal.size() < 2 || (isValidString(listVal[1], 1, 128) && listVal[1].trim().size() >= 1))
+        && (listVal.size() < 3 || (isValidString(listVal[2], 1, 128) && listVal[2].trim().size() >= 1))
+        && (listVal.size() < 4 || (isValidString(listVal[3], 1, 128) && listVal[3].trim().size() >= 1))
+        && (listVal.size() < 5 || (isValidString(listVal[4], 1, 128) && listVal[4].trim().size() >= 1));
     }
 
     function isValidBoundedStringMap(mapVal, maxSize, minValLen, maxValLen) {
@@ -405,7 +471,8 @@ service cloud.firestore {
       let requiredFields = ['songIds', 'updatedAt', 'updatedBy'];
       let allowedFields = [
         'songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode',
-        'cueNotes', 'youtubeLinks', 'servingRoles', 'rosterNames'
+        'cueNotes', 'youtubeLinks', 'servingRoles', 'rosterNames',
+        'serviceTheme', 'serviceNotes', 'leaderNames', 'leaderUids'
       ];
       return hasRequiredFields(requiredFields)
         && hasOnlyAllowedFields(allowedFields)
@@ -427,14 +494,19 @@ service cloud.firestore {
         && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 200, 0, 500))
         && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 200, 0, 300))
         && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
-        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames));
+        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
+        && (!('serviceTheme' in data) || isValidString(data.serviceTheme, 0, 80))
+        && (!('serviceNotes' in data) || isValidString(data.serviceNotes, 0, 1500))
+        && (!('leaderNames' in data) || isValidLeaderNamesList(data.leaderNames))
+        && (!('leaderUids' in data) || isValidLeaderUidsList(data.leaderUids));
     }
 
     function isValidSundaySetlist(data, docId) {
       let requiredFields = ['section', 'date', 'songIds', 'updatedAt', 'updatedBy'];
       let allowedFields = [
         'section', 'date', 'songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode',
-        'cueNotes', 'youtubeLinks', 'servingRoles', 'rosterNames'
+        'cueNotes', 'youtubeLinks', 'servingRoles', 'rosterNames',
+        'serviceTheme', 'serviceNotes', 'leaderNames', 'leaderUids'
       ];
       return hasRequiredFields(requiredFields)
         && hasOnlyAllowedFields(allowedFields)
@@ -461,7 +533,11 @@ service cloud.firestore {
         && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 200, 0, 500))
         && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 200, 0, 300))
         && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
-        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames));
+        && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
+        && (!('serviceTheme' in data) || isValidString(data.serviceTheme, 0, 80))
+        && (!('serviceNotes' in data) || isValidString(data.serviceNotes, 0, 1500))
+        && (!('leaderNames' in data) || isValidLeaderNamesList(data.leaderNames))
+        && (!('leaderUids' in data) || isValidLeaderUidsList(data.leaderUids));
     }
 
     function isValidJointEvent(data, eventId) {
@@ -469,6 +545,7 @@ service cloud.firestore {
       let allowedFields = [
         'title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy',
         'eventKeys', 'cueNotes', 'youtubeLinks', 'roster', 'servingRoles', 'rosterNames',
+        'serviceTheme', 'serviceNotes', 'leaderNames', 'leaderUids',
         'guestInviteEnabled',
         'archived', 'archivedAt', 'archivedBy', 'restoreDismissed'
       ];
@@ -493,6 +570,10 @@ service cloud.firestore {
         && (!('roster' in data) || isValidString(data.roster, 0, 3000))
         && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
         && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
+        && (!('serviceTheme' in data) || isValidString(data.serviceTheme, 0, 80))
+        && (!('serviceNotes' in data) || isValidString(data.serviceNotes, 0, 1500))
+        && (!('leaderNames' in data) || isValidLeaderNamesList(data.leaderNames))
+        && (!('leaderUids' in data) || isValidLeaderUidsList(data.leaderUids))
         && (!('guestInviteEnabled' in data) || data.guestInviteEnabled is bool)
         && (!('archived' in data) || data.archived is bool)
         && (!('archivedAt' in data) || isValidTimestampOrInt(data.archivedAt))
@@ -661,8 +742,19 @@ service cloud.firestore {
         && canEdit()
         && isValidSetlistConfig(request.resource.data);
       allow update: if isValidSetlistDocId(docId)
-        && canEdit()
-        && isValidSetlistConfig(request.resource.data);
+        && isValidSetlistConfig(request.resource.data)
+        && (
+          canEdit()
+          || (
+            isDesignatedSetlistLeader(resource.data)
+            && areImmutableFieldsUnchanged(['leaderNames', 'leaderUids'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'songIds', 'setlistKeys', 'sortMode', 'cueNotes', 'youtubeLinks',
+              'servingRoles', 'rosterNames', 'serviceTheme', 'serviceNotes',
+              'updatedAt', 'updatedBy'
+            ])
+          )
+        );
       allow delete: if isAdmin();
     }
 
@@ -671,8 +763,19 @@ service cloud.firestore {
       allow read: if hasActiveAccess();
       allow create: if canEdit()
         && isValidSundaySetlist(request.resource.data, docId);
-      allow update: if canEdit()
-        && isValidSundaySetlist(request.resource.data, docId);
+      allow update: if isValidSundaySetlist(request.resource.data, docId)
+        && (
+          canEdit()
+          || (
+            isDesignatedSetlistLeader(resource.data)
+            && areImmutableFieldsUnchanged(['section', 'date', 'leaderNames', 'leaderUids'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'songIds', 'setlistKeys', 'sortMode', 'cueNotes', 'youtubeLinks',
+              'servingRoles', 'rosterNames', 'serviceTheme', 'serviceNotes',
+              'updatedAt', 'updatedBy'
+            ])
+          )
+        );
       allow delete: if isAdmin();
     }
 
@@ -690,13 +793,30 @@ service cloud.firestore {
             && request.resource.data.get('restoreDismissed', false) == false
           )
         );
-      allow update: if canEdit()
-        && isValidJointEvent(request.resource.data, eventId)
+      allow update: if isValidJointEvent(request.resource.data, eventId)
         && (
-          canArchiveJointEvent()
+          (
+            canEdit()
+            && (
+              canArchiveJointEvent()
+              || (
+                resource.data.get('archived', false) != true
+                && areImmutableFieldsUnchanged(['archived', 'archivedAt', 'archivedBy', 'restoreDismissed'])
+              )
+            )
+          )
           || (
-            resource.data.get('archived', false) != true
-            && areImmutableFieldsUnchanged(['archived', 'archivedAt', 'archivedBy', 'restoreDismissed'])
+            isDesignatedSetlistLeader(resource.data)
+            && resource.data.get('archived', false) != true
+            && areImmutableFieldsUnchanged([
+              'title', 'date', 'sections', 'leaderNames', 'leaderUids',
+              'serviceTheme', 'serviceNotes', 'guestInviteEnabled',
+              'archived', 'archivedAt', 'archivedBy', 'restoreDismissed'
+            ])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'songIds', 'eventKeys', 'cueNotes', 'youtubeLinks', 'roster',
+              'servingRoles', 'rosterNames', 'updatedAt', 'updatedBy'
+            ])
           )
         );
       allow delete: if isAdmin();
