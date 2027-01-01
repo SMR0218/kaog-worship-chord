@@ -1,4 +1,4 @@
-import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js';
+import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=19';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -7,9 +7,9 @@ import {
   normalizeKey
 } from './transpose.js';
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
-import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js';
+import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=19';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js';
+import { t } from './i18n.js?v=19';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -57,7 +57,7 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js';
+} from './firebase.js?v=19';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
