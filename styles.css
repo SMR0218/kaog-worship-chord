@@ -1522,6 +1522,193 @@ body.day-mode .yt-badge {
   color: var(--chord-color);
 }
 
+/* Desktop Sidebar Collapse Support */
+@media (min-width: 901px) {
+  body.sidebar-collapsed .sidebar {
+    width: 0;
+    min-width: 0;
+    border-right: none;
+    overflow: hidden;
+    transform: translateX(-100%);
+  }
+}
+
+/* Post-Login Language Choice Gate */
+.lang-choice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.lang-choice-card {
+  padding: 20px 14px;
+  border-radius: 14px;
+  background: #182235;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s, background 0.15s, transform 0.08s;
+}
+
+.lang-choice-card:hover {
+  border-color: #fde047;
+  background: rgba(253, 224, 71, 0.12);
+}
+
+.lang-choice-card:active {
+  transform: scale(0.97);
+}
+
+.lang-choice-main {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.lang-choice-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* Setlist Toolbar & Song Heading Row */
+.setlist-tools {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.setlist-tools .mini-btn {
+  flex: 1;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.song-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Silent Visual BPM Metronome Pill */
+.bpm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.bpm-pill.running {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.bpm-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.06s, background 0.06s, box-shadow 0.06s;
+}
+
+.bpm-pill.pulse-beat .bpm-dot {
+  background: var(--accent);
+  transform: scale(1.35);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.bpm-pill.pulse-accent .bpm-dot {
+  background: var(--chord-color);
+  transform: scale(1.6);
+  box-shadow: 0 0 12px var(--chord-color);
+}
+
+/* Active Stage Tool Highlight (Wake Lock / Auto-Scroll) */
+.btn.tool-active {
+  background: rgba(52, 211, 153, 0.18);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+/* Sheet Bottom Attribution */
+.sheet-attribution {
+  max-width: 920px;
+  margin: 28px auto 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* PDF Bundle Section */
+.pdf-bundle-section {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pdf-bundle-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pdf-bundle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* Admin 4-tab bar + CSV Search Row */
+.admin-tabs.admin-tabs-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.admin-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.admin-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-search-row .admin-search-input {
+  flex: 1;
+}
+
+@media (max-width: 560px) {
+  .admin-tabs.admin-tabs-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .pdf-bundle-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Responsive: Mobile & Tablet Portrait */
 .mobile-only {
   display: none;
