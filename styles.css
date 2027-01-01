@@ -2485,9 +2485,8 @@ body.stage-focus .joint-mode-banner {
   padding: 12px 0;
 }
 
-.ri-marquee-track {
-  display: flex;
-  width: max-content;
+/* Vertical entrance separated cleanly from horizontal marquee scroll so desktop & mobile NEVER conflict! */
+.ri-marquee-rise {
   transform: translateY(115%);
   opacity: 0;
   will-change: transform, opacity;
@@ -2496,10 +2495,16 @@ body.stage-focus .joint-mode-banner {
     opacity 0.6s 0.32s ease-out;
 }
 
-.realevate-intro.revealed .ri-marquee-track {
+.realevate-intro.revealed .ri-marquee-rise {
   transform: translateY(0%);
   opacity: 1;
-  animation: riMarqueeScroll 26s 0.9s linear infinite;
+}
+
+.ri-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: riMarqueeScroll 24s linear infinite;
 }
 
 .ri-marquee-chunk {
@@ -2870,9 +2875,6 @@ body.stage-focus .joint-mode-banner {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .realevate-intro.revealed .ri-marquee-track {
-    animation: none;
-  }
   .realevate-intro.zoom-through .ri-stack-box {
     animation: none;
   }
@@ -2880,6 +2882,88 @@ body.stage-focus .joint-mode-banner {
     transform: none;
     filter: none;
   }
+}
+
+/* --- 9. Designated Sunday Worship Leader Banner & Smart WhatsApp Roster Paste --- */
+.leader-duty-banner {
+  max-width: 920px;
+  margin: 0 auto 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(56, 189, 248, 0.14));
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.leader-duty-banner[hidden] {
+  display: none !important;
+}
+
+body.day-mode .leader-duty-banner {
+  background: linear-gradient(135deg, #fefce8, #e0f2fe);
+  border-color: #eab308;
+  color: #1e293b;
+}
+
+.normal-service-notes {
+  margin: 10px 0 2px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--bg-stage);
+  border: 1px dashed var(--border);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+
+.normal-service-notes[hidden] {
+  display: none !important;
+}
+
+.roster-parse-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.roster-parse-status.ok {
+  color: var(--success);
+}
+
+.roster-detected-meta {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.roster-leader-grant-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.roster-grant-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.roster-grant-status {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
 }
 
 /* --- 2. Normal Sunday Bar with Roster + QR Buttons --- */
