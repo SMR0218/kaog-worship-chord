@@ -89,6 +89,14 @@ const el = {
   inputTwoline: document.getElementById('input-twoline'),
   btnConvertTwoline: document.getElementById('btn-convert-twoline'),
   inputContent: document.getElementById('input-content'),
+
+  pdfModal: document.getElementById('pdf-modal'),
+  btnClosePdfModal: document.getElementById('btn-close-pdf-modal'),
+  pdfModalDesc: document.getElementById('pdf-modal-desc'),
+  pdfOptKeySub: document.getElementById('pdf-opt-key-sub'),
+  btnPdfWithKey: document.getElementById('btn-pdf-with-key'),
+  btnPdfLyricsOnly: document.getElementById('btn-pdf-lyrics-only'),
+
   toast: document.getElementById('toast')
 };
 
@@ -598,6 +606,54 @@ function closeSongModal() {
   el.songModal.hidden = true;
 }
 
+function openPdfModal() {
+  const song = getCurrentSong();
+  if (!song) return;
+  const pref = getSongPref(song.id);
+  const origKey = normalizeKey(song.originalKey);
+  const soundingKey = getTransposedKeyName(origKey, pref.transpose);
+  const capo = pref.capo || 0;
+  const playedKey = getTransposedKeyName(origKey, pref.transpose - capo);
+
+  el.pdfModalDesc.textContent = `《${song.title}》— 选择要导出的版本（自动排版在单页 A4 内）：`;
+  el.pdfOptKeySub.textContent = capo > 0
+    ? `当前音高 ${soundingKey} · Capo ${capo} 弹 ${playedKey} 调指法 · 单页 A4`
+    : `当前调性 ${soundingKey} 调（含全部和弦与段落）· 单页 A4`;
+  el.pdfModal.hidden = false;
+}
+
+function closePdfModal() {
+  el.pdfModal.hidden = true;
+}
+
+function triggerPdfDownload(includeChords) {
+  const song = getCurrentSong();
+  if (!song) return;
+  try {
+    const pref = getSongPref(song.id);
+    const origKey = normalizeKey(song.originalKey);
+    const soundingKey = getTransposedKeyName(origKey, pref.transpose);
+    const capo = pref.capo || 0;
+    const displayShift = pref.transpose - capo;
+    const playedKey = getTransposedKeyName(origKey, displayShift);
+    const info = downloadSongAsPdf({
+      song,
+      origKey,
+      soundingKey,
+      playedKey,
+      capo,
+      transposeSteps: pref.transpose,
+      displayShift,
+      includeChords
+    });
+    closePdfModal();
+    showToast(`已下载单页 PDF：${info.filename}`);
+  } catch (err) {
+    console.error('PDF export failed:', err);
+    showToast('PDF 生成失败，请重试');
+  }
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -727,31 +783,13 @@ function bindEvents() {
     applyUiPreferences();
   });
 
-  el.btnDownloadPdf.addEventListener('click', () => {
-    const song = getCurrentSong();
-    if (!song) return;
-    try {
-      const pref = getSongPref(song.id);
-      const origKey = normalizeKey(song.originalKey);
-      const soundingKey = getTransposedKeyName(origKey, pref.transpose);
-      const capo = pref.capo || 0;
-      const displayShift = pref.transpose - capo;
-      const playedKey = getTransposedKeyName(origKey, displayShift);
-      const info = downloadSongAsPdf({
-        song,
-        origKey,
-        soundingKey,
-        playedKey,
-        capo,
-        transposeSteps: pref.transpose,
-        displayShift
-      });
-      showToast(`已生成并下载 PDF：${info.filename}`);
-    } catch (err) {
-      console.error('PDF export failed:', err);
-      showToast('PDF 生成失败，请重试');
-    }
+  el.btnDownloadPdf.addEventListener('click', openPdfModal);
+  el.btnClosePdfModal.addEventListener('click', closePdfModal);
+  el.pdfModal.addEventListener('click', (e) => {
+    if (e.target === el.pdfModal) closePdfModal();
   });
+  el.btnPdfWithKey.addEventListener('click', () => triggerPdfDownload(true));
+  el.btnPdfLyricsOnly.addEventListener('click', () => triggerPdfDownload(false));
 
   el.btnStageFocus.addEventListener('click', () => {
     state.ui.stageFocus = true;
@@ -825,7 +863,8 @@ function bindEvents() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (e.key === 'Escape') {
-      if (!el.songModal.hidden) closeSongModal();
+      if (!el.pdfModal.hidden) closePdfModal();
+      else if (!el.songModal.hidden) closeSongModal();
       else if (state.ui.stageFocus) {
         state.ui.stageFocus = false;
         applyUiPreferences();
