@@ -13,7 +13,7 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
-  <link rel="stylesheet" href="./styles.css?v=19" />
+  <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body class="chord-yellow">
   <!-- Auth Loading Overlay -->
@@ -161,23 +161,15 @@
         <button id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="关闭侧边栏">✕</button>
       </div>
 
-      <!-- Dedicated Joint Worship Entry / Exit Portal + Super Admin Section Switcher -->
+      <!-- Dedicated Joint Worship Entry / Exit Portal -->
       <div class="mode-portal-bar">
         <button type="button" id="btn-toggle-joint-mode" class="btn-joint-portal">
           🤝 进入联合敬拜
         </button>
-        <div id="admin-section-switcher" class="admin-sec-switch" hidden>
-          <label for="select-admin-section">部门视角:</label>
-          <select id="select-admin-section">
-            <option value="Chinese">中文部 (Chinese)</option>
-            <option value="English">英文部 (English)</option>
-            <option value="Tamil">淡米尔部 (Tamil)</option>
-          </select>
-        </div>
       </div>
 
       <!-- Joint Worship Event Selector (ONLY visible inside Joint Worship Mode!) -->
-      <div id="joint-event-controls" class="joint-event-controls" hidden>
+      <div id="joint-event-controls" class="joint-event-controls joint-only" hidden>
         <select id="joint-event-select" class="joint-event-select" aria-label="选择联合敬拜活动"></select>
         <div class="joint-event-btns">
           <button type="button" id="btn-new-joint-event" class="mini-btn" hidden>+ 新建活动</button>
@@ -197,7 +189,7 @@
 
       <div class="sidebar-actions">
         <!-- Cross-Department Song Filter (ONLY visible in Joint Worship -> All Sections Library!) -->
-        <div id="joint-dept-filter" class="joint-dept-filter" hidden>
+        <div id="joint-dept-filter" class="joint-dept-filter joint-only" hidden>
           <button type="button" class="dept-pill active" data-dept="ALL" id="dept-pill-all">全部部门</button>
           <button type="button" class="dept-pill" data-dept="Chinese" id="dept-pill-zh">中文部</button>
           <button type="button" class="dept-pill" data-dept="English" id="dept-pill-en">英文部</button>
@@ -240,7 +232,7 @@
     <!-- Main Stage Area -->
     <main class="stage-main">
       <!-- Dedicated Joint Worship Banner (ONLY visible inside Joint Worship Mode!) -->
-      <div id="joint-mode-banner" class="joint-mode-banner" hidden>
+      <div id="joint-mode-banner" class="joint-mode-banner joint-only" hidden>
         <div class="joint-banner-left">
           <span class="joint-live-badge">🤝 联合敬拜</span>
           <span id="joint-banner-info" class="joint-banner-info"></span>
@@ -281,7 +273,6 @@
           <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色">和弦色</button>
           <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF">📄 下载PDF</button>
           <button id="btn-lang-toggle" class="btn btn-ghost" title="切换界面语言">EN</button>
-          <button id="btn-header-joint" class="btn btn-joint-mini" title="进入联合敬拜中心">🤝 联合敬拜</button>
           <button id="btn-open-admin" class="btn btn-ghost" title="管理员后台" hidden>
             <span id="admin-header-label">🛡 后台</span> <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
           </button>
@@ -329,7 +320,7 @@
       <!-- Chord Sheet Viewport -->
       <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
         <!-- Joint Worship Exclusive Stage Cards (Roster + Cue Note + Multilingual Section Filter) -->
-        <div id="joint-stage-extras" class="joint-stage-extras" hidden>
+        <div id="joint-stage-extras" class="joint-stage-extras joint-only" hidden>
           <details id="joint-roster-details" class="joint-roster-card" hidden>
             <summary id="joint-roster-summary">📋 同工排班表 (Service Roster)</summary>
             <pre id="joint-roster-text" class="joint-roster-text"></pre>
@@ -429,8 +420,8 @@
           </div>
         </div>
 
-        <div class="form-field">
-          <label for="input-song-section">所属部门歌库（平时仅该部门可见；联合敬拜时全教会可调用）</label>
+        <div id="song-section-field" class="form-field joint-only" hidden>
+          <label for="input-song-section">所属部门歌库（联合敬拜时可选择归属部门）</label>
           <select id="input-song-section">
             <option value="Chinese">中文部 (Chinese)</option>
             <option value="English">英文部 (English)</option>
@@ -688,6 +679,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=19"></script>
+  <script type="module" src="./js/app.js?v=20"></script>
 </body>
 </html>
