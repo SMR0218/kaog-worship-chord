@@ -12,18 +12,18 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=32" />
+  <link rel="stylesheet" href="./styles.css?v=33" />
 </head>
 <body class="chord-yellow">
-  <!-- Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + KAOG Logo Centerpiece + Enter Portal -->
-  <div id="login-welcome-overlay" class="realevate-intro" hidden aria-live="polite">
+  <!-- Codegrid / Realevate-Inspired Boot Intro (Plays IMMEDIATELY during app load — replaces separate loading screen!) -->
+  <div id="login-welcome-overlay" class="realevate-intro" aria-live="polite">
     <!-- Phase 2 Upward Alabaster-White Curtain Wipe -->
     <div class="ri-curtain" aria-hidden="true"></div>
 
     <!-- Top Editorial Navigation Bar (Masked Reveal) -->
     <div class="ri-topbar">
       <div class="ri-mask"><span id="welcome-eyebrow" class="ri-top-side">KAOG 加影神召会</span></div>
-      <div class="ri-mask"><span id="welcome-title" class="ri-top-brand">KAOG WORSHIP</span></div>
+      <div class="ri-mask"><span id="welcome-title" class="ri-top-brand">KAOG 敬拜团</span></div>
       <div class="ri-mask"><span id="welcome-member" class="ri-top-side ri-top-right"></span></div>
     </div>
 
@@ -68,12 +68,9 @@
       <span id="ri-counter-num" class="ri-counter-num">00</span>
     </div>
 
-    <!-- Editorial Bottom Footer Bar -->
+    <!-- Editorial Bottom Footer Bar (Minimal — Replay button removed) -->
     <div class="ri-footer">
       <div class="ri-mask"><span class="ri-footer-copy">KAOG® Worship · 加影神召会</span></div>
-      <div class="ri-mask">
-        <button type="button" id="btn-welcome-replay" class="ri-replay-btn">↺ 重播开场</button>
-      </div>
     </div>
   </div>
 
@@ -87,8 +84,8 @@
     </div>
   </div>
 
-  <!-- Auth Loading Overlay -->
-  <div id="auth-loading" class="auth-gate" aria-live="polite">
+  <!-- Fallback Auth Loading Overlay (Kept hidden during boot since Intro handles initial loading!) -->
+  <div id="auth-loading" class="auth-gate" hidden aria-live="polite">
     <div class="auth-card auth-loading-card">
       <img src="./logo.png?v=23" alt="KAOG中文部" class="auth-logo" />
       <div class="auth-title">KAOG中文部</div>
@@ -312,6 +309,9 @@
             <button id="btn-open-admin-sidebar" class="btn btn-primary btn-full" hidden>
               <span id="admin-manage-label">🛡 审批管理</span> <span id="admin-pending-badge-sidebar" class="pending-dot" hidden>0</span>
             </button>
+            <button id="btn-open-inspect-sidebar" class="btn btn-inspect-trigger btn-full" hidden>
+              🧪 部门巡检 (Inspect Mode)
+            </button>
           </div>
         </div>
         <button id="btn-reset-defaults" class="btn-link" title="同步默认示例歌曲到云端" hidden>恢复默认示例歌库</button>
@@ -320,6 +320,29 @@
 
     <!-- Main Stage Area -->
     <main class="stage-main">
+      <!-- Super Admin Sandbox Inspect Mode Banner (ONLY visible when Super Admin enters Inspect Mode!) -->
+      <div id="inspect-mode-banner" class="inspect-mode-banner" hidden>
+        <div class="inspect-banner-left">
+          <span class="inspect-live-badge">🧪 巡检沙盒 Inspect Mode</span>
+          <span id="inspect-banner-desc" class="inspect-banner-desc">本地模拟中 · 所有操作均不记录云端</span>
+        </div>
+        <div class="inspect-banner-controls">
+          <select id="inspect-quick-section" class="inspect-quick-select" aria-label="巡检部门">
+            <option value="Chinese">中文部 (Chinese)</option>
+            <option value="English">英文部 (English)</option>
+            <option value="Tamil">淡米尔部 (Tamil)</option>
+          </select>
+          <select id="inspect-quick-role" class="inspect-quick-select" aria-label="模拟身份">
+            <option value="viewer">👁 普通成员</option>
+            <option value="sunday_leader">🎙 当天领诗</option>
+            <option value="editor">✎ 已获批编辑</option>
+            <option value="section_leader">⭐ 部门组长</option>
+            <option value="admin">👑 管理员视角</option>
+          </select>
+          <button type="button" id="btn-exit-inspect" class="btn btn-exit-inspect">✕ 退出巡检并恢复原状</button>
+        </div>
+      </div>
+
       <!-- Dedicated Joint Worship Banner (ONLY visible inside Joint Worship Mode!) -->
       <div id="joint-mode-banner" class="joint-mode-banner joint-only" hidden>
         <div class="joint-banner-left">
@@ -378,6 +401,7 @@
           <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色">和弦色</button>
           <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF">📄 下载PDF</button>
           <button id="btn-lang-toggle" class="btn btn-ghost" title="切换界面语言">EN</button>
+          <button id="btn-open-inspect" class="btn btn-inspect-trigger" title="最高管理员沙盒巡检模式：查看其他部门功能，操作不保存" hidden>🧪 巡检</button>
           <button id="btn-open-admin" class="btn btn-ghost" title="管理员后台" hidden>
             <span id="admin-header-label">🛡 后台</span> <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
           </button>
@@ -1021,6 +1045,56 @@ G        D/F#    Em        Bm
     </div>
   </div>
 
+  <!-- Super Admin Inspect Mode Launcher Modal -->
+  <div id="inspect-mode-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="inspect-modal-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="inspect-modal-title">🧪 最高管理层 · 部门巡检模式 (Inspect Mode)</h2>
+        <button id="btn-close-inspect-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <form id="inspect-mode-form" class="modal-body">
+        <p class="req-status-box" style="margin:0;">
+          🔒 <strong>纯沙盒无痕模式</strong>：进入后可自由体验任意部门歌库、排歌、转调、服侍表与角色界面；<strong>所有改动都不会写入云端或记录日志</strong>，退出巡检后立即恢复您原本的状态。
+        </p>
+
+        <div class="form-field">
+          <label for="select-inspect-section">选择要巡检的部门</label>
+          <select id="select-inspect-section">
+            <option value="English">英文部 (KAOG English · 36 首英文歌库)</option>
+            <option value="Tamil">淡米尔部 (KAOG Tamil · 14 首淡米尔歌库)</option>
+            <option value="Chinese">中文部 (KAOG 中文部 · 742 首中文歌库)</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="select-inspect-role">选择要模拟的身份视角</label>
+          <select id="select-inspect-role">
+            <option value="viewer">👁 普通成员（浏览、转调、扫码选岗、下 PDF）</option>
+            <option value="sunday_leader">🎙 当天主日领诗（自动解锁该主日选歌、定调与服侍表）</option>
+            <option value="editor">✎ 已获批编辑（可测试新增/编辑歌曲、粘贴歌单与排班）</option>
+            <option value="section_leader">⭐ 部门组长（查看本部门审批视角）</option>
+            <option value="admin">👑 最高管理员视角（查看该部门全部管理功能）</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="select-inspect-lang">巡检界面语言</label>
+          <select id="select-inspect-lang">
+            <option value="auto">✨ 自动跟随所选部门语言（中文部→中文 / 英文部→EN / 淡米尔部→தமிழ்）</option>
+            <option value="zh">保持简体中文</option>
+            <option value="en">English</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+          </select>
+        </div>
+
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="btn-cancel-inspect-modal" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">🧪 进入无痕巡检模式</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Clickable Chord Diagram Popover Modal (Piano Keyboard + Guitar Fretboard SVG) -->
   <div id="chord-diagram-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="chord-diagram-title">
     <div class="modal-card modal-compact">
@@ -1038,6 +1112,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=32"></script>
+  <script type="module" src="./js/app.js?v=33"></script>
 </body>
 </html>
