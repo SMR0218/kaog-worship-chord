@@ -567,7 +567,7 @@ function capturePendingUrlParams() {
       }
     }
 
-    if (dirty) {
+    if (dirty || params.has('_refresh')) {
       const cleanUrl = `${window.location.origin}${window.location.pathname}`;
       window.history.replaceState({}, document.title, cleanUrl);
     }
@@ -4128,6 +4128,25 @@ function registerSW() {
 }
 
 async function init() {
+  // Self-healing guard: if browser served an older cached index.html alongside fresh app.js,
+  // automatically fetch fresh HTML once (preserving query params like ?date= or ?jointEvent=)
+  if (!el.normalDateLabel || !el.calendarModal || !el.jointIntroOverlay || !el.jointExitModal) {
+    try {
+      if (sessionStorage.getItem('wc_html_heal_v22') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v22', '1');
+        capturePendingUrlParams();
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=22`);
+        return;
+      }
+    } catch {}
+  } else {
+    try { sessionStorage.removeItem('wc_html_heal_v22'); } catch {}
+  }
+
   capturePendingUrlParams();
   loadPersonalPrefs();
   applySingleLanguageToGates();
