@@ -1,6 +1,7 @@
 :root {
   --bg-stage: #0b0f17;
   --bg-panel: #111827;
+  --bg-toolbar: #0f1623;
   --bg-card: #182235;
   --bg-hover: #1f2b42;
   --border: #26334d;
@@ -8,6 +9,7 @@
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
   --chord-color: #fde047; /* Bright yellow default for dark stage */
+  --active-key-text: #0b0f17;
   --accent: #38bdf8;
   --accent-strong: #0284c7;
   --danger: #f87171;
@@ -19,6 +21,92 @@
 
 body.chord-cyan {
   --chord-color: #22d3ee;
+}
+
+/* Day Mode (Light Theme) */
+body.day-mode {
+  --bg-stage: #f8fafc;
+  --bg-panel: #ffffff;
+  --bg-toolbar: #f1f5f9;
+  --bg-card: #e2e8f0;
+  --bg-hover: #cbd5e1;
+  --border: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --chord-color: #b45309; /* High-contrast amber-brown for daylight */
+  --active-key-text: #ffffff;
+  --accent: #0284c7;
+  --accent-strong: #0369a1;
+  --danger: #dc2626;
+  --success: #059669;
+}
+
+body.day-mode.chord-cyan {
+  --chord-color: #1d4ed8; /* High-contrast royal blue in day mode */
+}
+
+body.day-mode .song-item {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+body.day-mode .song-item:hover {
+  background: #f1f5f9;
+}
+
+body.day-mode .song-item.active {
+  background: rgba(180, 83, 9, 0.08);
+  border-color: var(--chord-color);
+}
+
+body.day-mode.chord-cyan .song-item.active {
+  background: rgba(29, 78, 216, 0.08);
+}
+
+body.day-mode .key-btn {
+  background: #ffffff;
+  color: #334155;
+}
+
+body.day-mode .key-btn.active {
+  background: var(--chord-color);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+}
+
+body.day-mode .key-status-badge {
+  background: rgba(180, 83, 9, 0.08);
+  border-color: rgba(180, 83, 9, 0.25);
+}
+
+body.day-mode.chord-cyan .key-status-badge {
+  background: rgba(29, 78, 216, 0.08);
+  border-color: rgba(29, 78, 216, 0.25);
+}
+
+body.day-mode .key-pill {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+body.day-mode .mini-btn {
+  background: #ffffff;
+}
+
+body.day-mode .sheet-section {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0369a1;
+}
+
+body.day-mode .exit-focus-btn {
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+}
+
+body.day-mode .toast {
+  background: #0f172a;
+  color: #f8fafc;
 }
 
 * {
@@ -399,7 +487,7 @@ html, body {
 
 /* Transpose Toolbar */
 .transpose-bar {
-  background: #0f1623;
+  background: var(--bg-toolbar);
   border-bottom: 1px solid var(--border);
   padding: 10px 18px;
   display: flex;
@@ -433,7 +521,7 @@ html, body {
 
 .key-btn.active {
   background: var(--chord-color);
-  color: #0b0f17;
+  color: var(--active-key-text);
   border-color: var(--chord-color);
   box-shadow: 0 0 12px rgba(253, 224, 71, 0.35);
 }
