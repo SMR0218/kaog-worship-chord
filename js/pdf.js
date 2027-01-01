@@ -280,9 +280,9 @@ function splitIntoTwoColumns(blocks, availH) {
 }
 
 /**
- * Draw blocks HORIZONTALLY CENTERED within [colStartX, colStartX + colWidth].
+ * Draw blocks LEFT-ALIGNED within [colStartX, colStartX + colWidth].
  */
-function drawCenteredBlocks(ctx, blocks, colStartX, colWidth, startY) {
+function drawLeftAlignedBlocks(ctx, blocks, colStartX, startY) {
   let y = startY;
   ctx.textBaseline = 'top';
 
@@ -299,9 +299,8 @@ function drawCenteredBlocks(ctx, blocks, colStartX, colWidth, startY) {
       const padX = Math.round(b.secFontSize * 0.85);
       const pillW = textW + padX * 2;
       const pillH = b.secPillH;
-      const pillX = colStartX + (colWidth - pillW) / 2;
 
-      drawRoundedRect(ctx, pillX, y, pillW, pillH, pillH / 2);
+      drawRoundedRect(ctx, colStartX, y, pillW, pillH, pillH / 2);
       ctx.fillStyle = '#e0f2fe';
       ctx.fill();
       ctx.strokeStyle = '#7dd3fc';
@@ -309,7 +308,7 @@ function drawCenteredBlocks(ctx, blocks, colStartX, colWidth, startY) {
       ctx.stroke();
 
       ctx.fillStyle = '#0369a1';
-      ctx.fillText(b.label, pillX + padX, y + Math.round((pillH - b.secFontSize) / 2) - 1);
+      ctx.fillText(b.label, colStartX + padX, y + Math.round((pillH - b.secFontSize) / 2) - 1);
       y += pillH + b.bottomPad;
       continue;
     }
@@ -317,14 +316,13 @@ function drawCenteredBlocks(ctx, blocks, colStartX, colWidth, startY) {
     if (b.type === 'lyric-row') {
       ctx.font = `700 ${b.lyricFontSize}px ${FONT_LYRIC}`;
       ctx.fillStyle = '#0f172a';
-      const drawX = colStartX + Math.max(0, (colWidth - b.width) / 2);
-      ctx.fillText(b.text, drawX, y);
+      ctx.fillText(b.text, colStartX, y);
       y += b.height;
       continue;
     }
 
     if (b.type === 'chord-row') {
-      let x = colStartX + Math.max(0, (colWidth - b.width) / 2);
+      let x = colStartX;
       for (const seg of b.segments) {
         if (b.hasChords && seg.chord) {
           ctx.font = `800 ${b.chordFontSize}px ${FONT_CHORD}`;
@@ -350,24 +348,20 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   const { canvas, ctx } = createBlankPageCanvas();
   let y = MARGIN_TOP;
 
-  // --- Centered Header ---
+  // --- Left-Aligned Header ---
   ctx.textBaseline = 'top';
   const churchLabel = includeChords ? 'KAOG中文部 · 敬拜团和弦谱' : 'KAOG中文部 · 敬拜歌词谱';
   ctx.fillStyle = '#64748b';
   ctx.font = `700 24px ${FONT_LYRIC}`;
-  const churchW = ctx.measureText(churchLabel).width;
-  ctx.fillText(churchLabel, (PAGE_W - churchW) / 2, y);
+  ctx.fillText(churchLabel, MARGIN_X, y);
   y += 38;
 
-  // Centered Bold Song Title
+  // Left-Aligned Bold Song Title + Right-Side Badge
   const titleText = song.title || '未命名歌曲';
   ctx.fillStyle = '#0f172a';
-  ctx.font = `800 58px ${FONT_LYRIC}`;
-  const titleW = ctx.measureText(titleText).width;
-  ctx.fillText(titleText, (PAGE_W - titleW) / 2, y);
-  y += 72;
+  ctx.font = `800 56px ${FONT_LYRIC}`;
+  ctx.fillText(titleText, MARGIN_X, y);
 
-  // Centered Metadata + Key Pill Row
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
   const badgeText = includeChords
     ? (capo > 0
@@ -375,51 +369,49 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
       : `调性: ${soundingKey}${shiftLabel}`)
     : '纯歌词版（无和弦）';
 
-  const metaText = includeChords
-    ? [song.artist, `原调 ${origKey}`, song.tempo].filter(Boolean).join(' · ')
-    : [song.artist].filter(Boolean).join(' · ');
-
-  ctx.font = `600 25px ${FONT_LYRIC}`;
-  const metaW = metaText ? ctx.measureText(metaText).width : 0;
-  ctx.font = `700 25px ${FONT_LYRIC}`;
+  ctx.font = `700 26px ${FONT_LYRIC}`;
   const badgeTextW = ctx.measureText(badgeText).width;
-  const badgePadX = 20;
+  const badgePadX = 22;
   const badgeW = badgeTextW + badgePadX * 2;
-  const badgeH = 44;
-  const metaGap = metaText ? 24 : 0;
-  const totalMetaRowW = metaW + metaGap + badgeW;
-  const metaStartX = (PAGE_W - totalMetaRowW) / 2;
+  const badgeH = 48;
+  const badgeX = PAGE_W - MARGIN_X - badgeW;
+  const badgeY = y + 4;
 
-  if (metaText) {
-    ctx.font = `600 25px ${FONT_LYRIC}`;
-    ctx.fillStyle = '#475569';
-    ctx.fillText(metaText, metaStartX, y + 9);
-  }
-
-  const badgeX = metaStartX + metaW + metaGap;
-  drawRoundedRect(ctx, badgeX, y, badgeW, badgeH, 12);
+  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 12);
   ctx.fillStyle = includeChords ? '#eff6ff' : '#f1f5f9';
   ctx.fill();
   ctx.lineWidth = 2;
   ctx.strokeStyle = includeChords ? '#2563eb' : '#64748b';
   ctx.stroke();
 
-  ctx.font = `700 25px ${FONT_LYRIC}`;
   ctx.fillStyle = includeChords ? '#1d4ed8' : '#334155';
-  ctx.fillText(badgeText, badgeX + badgePadX, y + 9);
-  y += badgeH + 22;
+  ctx.fillText(badgeText, badgeX + badgePadX, badgeY + 10);
 
-  // Centered Divider
+  y += 70;
+
+  // Left-Aligned Metadata Subtitle
+  const metaText = includeChords
+    ? [song.artist, `原调 ${origKey}`, song.tempo].filter(Boolean).join(' · ')
+    : [song.artist].filter(Boolean).join(' · ');
+
+  if (metaText) {
+    ctx.font = `600 25px ${FONT_LYRIC}`;
+    ctx.fillStyle = '#475569';
+    ctx.fillText(metaText, MARGIN_X, y);
+    y += 40;
+  }
+
+  // Divider
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(MARGIN_X, y);
   ctx.lineTo(PAGE_W - MARGIN_X, y);
   ctx.stroke();
-  y += 24;
+  y += 26;
 
-  // --- Full-Page Auto-Fit Body Layout (Scales UP to fill full A4, or DOWN if long) ---
-  const footerTop = PAGE_H - MARGIN_BOTTOM;
+  // --- Full-Page Auto-Fit Body Layout (Left-Aligned, Big & Bold, Single Page) ---
+  const footerTop = PAGE_H - MARGIN_BOTTOM - 16;
   const availH = footerTop - y;
 
   let chosenMode = 'single';
@@ -436,7 +428,7 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     }
   }
 
-  // Pass 2: If unwrapped needed scale < 0.72 (or lines are very long), allow clean centered wrapping (1.60 -> 0.68)
+  // Pass 2: Allow clean wrapping if lines are very long (1.60 -> 0.68)
   if (!chosenBlocks) {
     for (let scale = 1.60; scale >= 0.68; scale -= 0.02) {
       const res = buildLayoutBlocks(ctx, items, includeChords, scale, CONTENT_W);
@@ -469,39 +461,40 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
 
   if (chosenMode === 'single') {
     expandVerticalSpacing(chosenBlocks, availH);
-    const usedH = totalBlocksHeight(chosenBlocks);
-    const verticalStartY = y + Math.max(0, Math.floor((availH - usedH) / 2));
-    drawCenteredBlocks(ctx, chosenBlocks, MARGIN_X, CONTENT_W, verticalStartY);
+    drawLeftAlignedBlocks(ctx, chosenBlocks, MARGIN_X, y);
   } else {
-    const verticalStartY = y + Math.max(0, Math.floor((availH - chosenTwoCol.maxHeight) / 2));
-    drawCenteredBlocks(ctx, chosenTwoCol.col1, MARGIN_X, chosenTwoCol.colW, verticalStartY);
+    drawLeftAlignedBlocks(ctx, chosenTwoCol.col1, MARGIN_X, y);
     const divX = MARGIN_X + chosenTwoCol.colW + Math.floor(COL_GAP / 2);
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(divX, verticalStartY);
-    ctx.lineTo(divX, verticalStartY + chosenTwoCol.maxHeight);
+    ctx.moveTo(divX, y);
+    ctx.lineTo(divX, y + chosenTwoCol.maxHeight);
     ctx.stroke();
-    drawCenteredBlocks(ctx, chosenTwoCol.col2, MARGIN_X + chosenTwoCol.colW + COL_GAP, chosenTwoCol.colW, verticalStartY);
+    drawLeftAlignedBlocks(ctx, chosenTwoCol.col2, MARGIN_X + chosenTwoCol.colW + COL_GAP, y);
   }
 
-  // --- Footer ---
-  const footerY = PAGE_H - 58;
+  // --- Bottom Watermark Line: KAOG 加影神召会 ---
+  const footerY = PAGE_H - 64;
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(MARGIN_X, footerY - 14);
-  ctx.lineTo(PAGE_W - MARGIN_X, footerY - 14);
+  ctx.moveTo(MARGIN_X, footerY - 16);
+  ctx.lineTo(PAGE_W - MARGIN_X, footerY - 16);
   ctx.stroke();
 
   ctx.textBaseline = 'top';
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = `600 21px ${FONT_LYRIC}`;
-  ctx.fillText(churchLabel, MARGIN_X, footerY);
+  const watermarkText = 'KAOG 加影神召会';
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.55)';
+  ctx.font = `700 26px ${FONT_LYRIC}`;
+  const wmW = ctx.measureText(watermarkText).width;
+  ctx.fillText(watermarkText, (PAGE_W - wmW) / 2, footerY);
 
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+  ctx.font = `500 20px ${FONT_LYRIC}`;
   const pageStr = '第 1 / 1 页';
   const pageStrW = ctx.measureText(pageStr).width;
-  ctx.fillText(pageStr, PAGE_W - MARGIN_X - pageStrW, footerY);
+  ctx.fillText(pageStr, PAGE_W - MARGIN_X - pageStrW, footerY + 4);
 
   return canvas;
 }
