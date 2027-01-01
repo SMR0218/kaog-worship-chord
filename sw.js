@@ -1,4 +1,4 @@
-const CACHE_NAME = 'worship-chord-v9';
+const CACHE_NAME = 'worship-chord-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,9 @@ const ASSETS = [
   './icon-192.png',
   './icon-512.png',
   './js/app.js',
+  './js/firebase.js',
   './js/pdf.js',
+  './js/sort.js',
   './js/transpose.js',
   './js/parser.js',
   './js/songs.js'
@@ -33,6 +35,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  // Never intercept Firebase Auth / Firestore / Google / FormSubmit external API requests
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/__/')) return;
+
   event.respondWith(
     fetch(event.request)
       .then((response) => {
