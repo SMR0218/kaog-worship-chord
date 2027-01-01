@@ -1,5 +1,16 @@
 import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=21';
 import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=27';
+import { ENGLISH_WORSHIP_CATALOG } from './english_catalog.js?v=28';
+import { TAMIL_WORSHIP_CATALOG } from './tamil_catalog.js?v=28';
+import {
+  extractBassNote,
+  renderGuitarDiagramSvg,
+  renderPianoDiagramSvg
+} from './chord_diagrams.js?v=28';
+import {
+  exportProPresenterTxt,
+  exportProjectionPptx
+} from './projection.js?v=28';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -10,7 +21,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=21';
+import { t } from './i18n.js?v=28';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -19,6 +30,7 @@ import {
 import {
   ADMIN_EMAIL,
   PUBLIC_APP_URL,
+  sanitizeSafeHttpUrl,
   isAdminUser,
   loginWithGoogle,
   consumeRedirectLogin,
@@ -62,16 +74,31 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js?v=24';
+} from './firebase.js?v=28';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
   UI_PREFS: 'wc_ui_prefs_v1',
-  LANG_CHOSEN: 'wc_lang_chosen_v1'
+  LANG_CHOSEN: 'wc_lang_chosen_v1',
+  SERVING_ROLE: 'wc_serving_role_v1',
+  OFFLINE_SNAPSHOT: 'wc_offline_snapshot_v1'
 };
 const REVIEW_SESSION_KEY = 'wc_pending_gmail_review_v1';
 const JOINT_EVENT_SESSION_KEY = 'wc_pending_joint_event_v1';
 const SUNDAY_TARGET_SESSION_KEY = 'wc_pending_sunday_target_v1';
+const LOGIN_ANIM_SESSION_PREFIX = 'wc_login_welcome_seen_';
+
+// KAOG Standard Worship Serving Roles
+const ALL_SERVING_ROLES = ['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'];
+const SERVING_ROLE_META = {
+  leader: { icon: '🎙', titleKey: 'roleLeaderTitle', hintKey: 'roleLeaderHint', bannerKey: 'leaderModeBanner' },
+  vocals: { icon: '🎤', titleKey: 'roleVocalsTitle', hintKey: 'roleVocalsHint', bannerKey: 'vocalsModeBanner' },
+  drums:  { icon: '🥁', titleKey: 'roleDrumsTitle',  hintKey: 'roleDrumsHint',  bannerKey: 'drumsModeBanner' },
+  piano1: { icon: '🎹', titleKey: 'rolePiano1Title', hintKey: 'rolePiano1Hint', bannerKey: 'pianoModeBanner' },
+  piano2: { icon: '🎹', titleKey: 'rolePiano2Title', hintKey: 'rolePiano2Hint', bannerKey: 'pianoModeBanner' },
+  guitar: { icon: '🎸', titleKey: 'roleGuitarTitle', hintKey: 'roleGuitarHint', bannerKey: 'guitarModeBanner' },
+  bass:   { icon: '🎸', titleKey: 'roleBassTitle',   hintKey: 'roleBassHint',   bannerKey: 'bassModeBanner' }
+};
 
 // --- Date Helpers (ISO YYYY-MM-DD for storage, DD/MM/YYYY for display) ---
 function toIsoDate(d) {
@@ -142,7 +169,18 @@ const state = {
   legacySetlist: [],
   legacySetlistKeys: {},
   legacySetlistSortMode: 'custom',
+  legacyCueNotes: {},
+  legacyYoutubeLinks: {},
+  legacyServingRoles: null,
+  legacyRosterNames: {},
   songPrefs: {},
+
+  // Serving Role & Adaptive Stage View
+  servingRole: '', // '' | 'leader' | 'vocals' | 'drums' | 'piano1' | 'piano2' | 'guitar' | 'bass'
+  bassShowFullChords: false,
+  stageLyricsOnly: false,
+  pendingQrRolePrompt: false,
+  isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
 
   // Stage tools runtime
   wakeLockSentinel: null,
@@ -154,6 +192,9 @@ const state = {
   bpmTimer: null,
   bpmRunning: false,
   bpmBeat: 0,
+  bpmOverride: null,
+  bpmSoundEnabled: false,
+  audioCtx: null,
 
   ui: {
     lang: 'zh', // 'zh' | 'en' | 'ta'
@@ -173,6 +214,7 @@ let leaderUnsubscribers = [];
 let setlistUnsub = null;
 let sessionActive = false;
 let introTimers = [];
+let welcomeTimers = [];
 
 function isSectionLeader() {
   return Boolean(
@@ -216,6 +258,12 @@ function sectionFromProfile(profile) {
 
 // DOM Elements
 const el = {
+  loginWelcomeOverlay: document.getElementById('login-welcome-overlay'),
+  welcomeEyebrow: document.getElementById('welcome-eyebrow'),
+  welcomeTitle: document.getElementById('welcome-title'),
+  welcomeMember: document.getElementById('welcome-member'),
+  welcomeSub: document.getElementById('welcome-sub'),
+
   jointIntroOverlay: document.getElementById('joint-intro-overlay'),
   jointIntroText: document.getElementById('joint-intro-text'),
 
@@ -267,6 +315,7 @@ const el = {
   normalCalendarBar: document.getElementById('normal-calendar-bar'),
   btnOpenNormalCalendar: document.getElementById('btn-open-normal-calendar'),
   normalDateLabel: document.getElementById('normal-date-label'),
+  btnOpenSundayRoster: document.getElementById('btn-open-sunday-roster'),
   btnShareNormalQr: document.getElementById('btn-share-normal-qr'),
 
   jointEventControls: document.getElementById('joint-event-controls'),
@@ -315,7 +364,14 @@ const el = {
   songTitle: document.getElementById('song-title'),
   btnBpmFlash: document.getElementById('btn-bpm-flash'),
   bpmText: document.getElementById('bpm-text'),
+  metronomeStrip: document.getElementById('metronome-strip'),
+  btnBpmMinus: document.getElementById('btn-bpm-minus'),
+  btnBpmPlus: document.getElementById('btn-bpm-plus'),
+  btnBpmSound: document.getElementById('btn-bpm-sound'),
+  offlineStatusBadge: document.getElementById('offline-status-badge'),
   songMeta: document.getElementById('song-meta'),
+  btnServingRole: document.getElementById('btn-serving-role'),
+  btnStageLyricsOnly: document.getElementById('btn-stage-lyrics-only'),
   btnFontDown: document.getElementById('btn-font-down'),
   btnFontUp: document.getElementById('btn-font-up'),
   fontSizeLabel: document.getElementById('font-size-label'),
@@ -342,14 +398,26 @@ const el = {
   capoSelect: document.getElementById('capo-select'),
   keyStatusBadge: document.getElementById('key-status-badge'),
 
+  roleModeBar: document.getElementById('role-mode-bar'),
+  roleModeText: document.getElementById('role-mode-text'),
+  btnRoleModeAction: document.getElementById('btn-role-mode-action'),
+  btnRoleModeSwitch: document.getElementById('btn-role-mode-switch'),
+
+  normalRosterDetails: document.getElementById('normal-roster-details'),
+  normalRosterSummary: document.getElementById('normal-roster-summary'),
+  normalRosterChips: document.getElementById('normal-roster-chips'),
+
+  songCueBar: document.getElementById('song-cue-bar'),
+  songCueLabel: document.getElementById('song-cue-label'),
+  songCueText: document.getElementById('song-cue-text'),
+  linkSongYt: document.getElementById('link-song-yt'),
+  btnEditSongYt: document.getElementById('btn-edit-song-yt'),
+  btnEditSongCue: document.getElementById('btn-edit-song-cue'),
+
   jointStageExtras: document.getElementById('joint-stage-extras'),
   jointRosterDetails: document.getElementById('joint-roster-details'),
   jointRosterSummary: document.getElementById('joint-roster-summary'),
   jointRosterText: document.getElementById('joint-roster-text'),
-  jointCueBar: document.getElementById('joint-cue-bar'),
-  jointCueLabel: document.getElementById('joint-cue-label'),
-  jointCueText: document.getElementById('joint-cue-text'),
-  btnEditCue: document.getElementById('btn-edit-cue'),
   jointLangFilter: document.getElementById('joint-lang-filter'),
 
   chordSheet: document.getElementById('chord-sheet'),
@@ -398,6 +466,12 @@ const el = {
   pdfBundleHint: document.getElementById('pdf-bundle-hint'),
   btnPdfBundleKey: document.getElementById('btn-pdf-bundle-key'),
   btnPdfBundleLyrics: document.getElementById('btn-pdf-bundle-lyrics'),
+  projSectionTitle: document.getElementById('proj-section-title'),
+  projSetlistRow: document.getElementById('proj-setlist-row'),
+  btnProjSingleTxt: document.getElementById('btn-proj-single-txt'),
+  btnProjSinglePptx: document.getElementById('btn-proj-single-pptx'),
+  btnProjSetlistTxt: document.getElementById('btn-proj-setlist-txt'),
+  btnProjSetlistPptx: document.getElementById('btn-proj-setlist-pptx'),
 
   reqEditModal: document.getElementById('request-edit-modal'),
   btnCloseReqModal: document.getElementById('btn-close-req-modal'),
@@ -481,9 +555,33 @@ const el = {
   eventShareTitle: document.getElementById('event-share-title'),
   btnCloseShareModal: document.getElementById('btn-close-share-modal'),
   eventShareDesc: document.getElementById('event-share-desc'),
+  shareRolesPreview: document.getElementById('share-roles-preview'),
+  btnShareEditRoster: document.getElementById('btn-share-edit-roster'),
   eventQrImg: document.getElementById('event-qr-img'),
   eventShareUrl: document.getElementById('event-share-url'),
   btnCopyEventUrl: document.getElementById('btn-copy-event-url'),
+
+  servingRoleModal: document.getElementById('serving-role-modal'),
+  roleModalTitle: document.getElementById('role-modal-title'),
+  roleModalSub: document.getElementById('role-modal-sub'),
+  rolePickerGrid: document.getElementById('role-picker-grid'),
+  btnRoleClear: document.getElementById('btn-role-clear'),
+  btnCloseRoleModal: document.getElementById('btn-close-role-modal'),
+
+  sundayRosterModal: document.getElementById('sunday-roster-modal'),
+  sundayRosterTitle: document.getElementById('sunday-roster-title'),
+  sundayRosterHint: document.getElementById('sunday-roster-hint'),
+  sundayRosterForm: document.getElementById('sunday-roster-form'),
+  sundayRosterList: document.getElementById('sunday-roster-list'),
+  btnSaveSundayRoster: document.getElementById('btn-save-sunday-roster'),
+  btnCloseSundayRoster: document.getElementById('btn-close-sunday-roster'),
+  btnCancelSundayRoster: document.getElementById('btn-cancel-sunday-roster'),
+
+  chordDiagramModal: document.getElementById('chord-diagram-modal'),
+  chordDiagramTitle: document.getElementById('chord-diagram-title'),
+  chordDiagramSubtitle: document.getElementById('chord-diagram-subtitle'),
+  chordDiagramBody: document.getElementById('chord-diagram-body'),
+  btnCloseChordDiagram: document.getElementById('btn-close-chord-diagram'),
 
   toast: document.getElementById('toast')
 };
@@ -543,7 +641,12 @@ function mergeCatalogWithCloudSongs(cloudActive = [], cloudTrashed = []) {
   const byId = new Map();
   const cnKeyToId = new Map();
 
-  for (const s of [...DEFAULT_SONGS, ...CHINESE_WORSHIP_CATALOG]) {
+  for (const s of [
+    ...DEFAULT_SONGS,
+    ...CHINESE_WORSHIP_CATALOG,
+    ...ENGLISH_WORSHIP_CATALOG,
+    ...TAMIL_WORSHIP_CATALOG
+  ]) {
     if (trashedIds.has(s.id)) continue;
     const item = { ...s, section: s.section || 'Chinese' };
     byId.set(item.id, item);
@@ -637,7 +740,38 @@ function loadPersonalPrefs() {
       state.ui.currentSongId = savedUi.currentSongId || null;
       state.ui.sidebarCollapsedDesktop = Boolean(savedUi.sidebarCollapsedDesktop);
     }
+    const savedRole = safeGetStorage(STORAGE_KEYS.SERVING_ROLE);
+    if (savedRole && ALL_SERVING_ROLES.includes(savedRole)) {
+      state.servingRole = savedRole;
+      if (savedRole === 'vocals') state.stageLyricsOnly = true;
+    }
+
+    // Hydrate last known offline setlist/events snapshot for instant offline hall readiness
+    const snap = JSON.parse(safeGetStorage(STORAGE_KEYS.OFFLINE_SNAPSHOT) || 'null');
+    if (snap && typeof snap === 'object') {
+      if (snap.sundaySetlistsBySection) state.sundaySetlistsBySection = snap.sundaySetlistsBySection;
+      if (Array.isArray(snap.legacySetlist)) state.legacySetlist = snap.legacySetlist;
+      if (snap.legacySetlistKeys) state.legacySetlistKeys = snap.legacySetlistKeys;
+      if (snap.legacyCueNotes) state.legacyCueNotes = snap.legacyCueNotes;
+      if (snap.legacyYoutubeLinks) state.legacyYoutubeLinks = snap.legacyYoutubeLinks;
+      if (Array.isArray(snap.legacyServingRoles)) state.legacyServingRoles = snap.legacyServingRoles;
+      if (snap.legacyRosterNames) state.legacyRosterNames = snap.legacyRosterNames;
+      if (Array.isArray(snap.jointEvents)) state.jointEvents = snap.jointEvents;
+    }
   } catch {}
+}
+
+function saveOfflineSnapshot() {
+  safeSetStorage(STORAGE_KEYS.OFFLINE_SNAPSHOT, JSON.stringify({
+    sundaySetlistsBySection: state.sundaySetlistsBySection,
+    legacySetlist: state.legacySetlist,
+    legacySetlistKeys: state.legacySetlistKeys,
+    legacyCueNotes: state.legacyCueNotes,
+    legacyYoutubeLinks: state.legacyYoutubeLinks,
+    legacyServingRoles: state.legacyServingRoles,
+    legacyRosterNames: state.legacyRosterNames,
+    jointEvents: state.jointEvents
+  }));
 }
 
 function saveSongPrefs() {
@@ -673,6 +807,10 @@ function getActiveNormalSetlistConfig() {
       songIds: datedDoc.songIds || [],
       setlistKeys: datedDoc.setlistKeys || {},
       sortMode: datedDoc.sortMode === 'alpha' ? 'alpha' : 'custom',
+      cueNotes: datedDoc.cueNotes || {},
+      youtubeLinks: datedDoc.youtubeLinks || {},
+      servingRoles: Array.isArray(datedDoc.servingRoles) ? datedDoc.servingRoles : null,
+      rosterNames: datedDoc.rosterNames || {},
       isDatedDoc: true
     };
   }
@@ -681,6 +819,10 @@ function getActiveNormalSetlistConfig() {
       songIds: state.legacySetlist || [],
       setlistKeys: state.legacySetlistKeys || {},
       sortMode: state.legacySetlistSortMode === 'alpha' ? 'alpha' : 'custom',
+      cueNotes: state.legacyCueNotes || {},
+      youtubeLinks: state.legacyYoutubeLinks || {},
+      servingRoles: Array.isArray(state.legacyServingRoles) ? state.legacyServingRoles : null,
+      rosterNames: state.legacyRosterNames || {},
       isDatedDoc: false
     };
   }
@@ -688,25 +830,214 @@ function getActiveNormalSetlistConfig() {
     songIds: [],
     setlistKeys: {},
     sortMode: 'custom',
+    cueNotes: {},
+    youtubeLinks: {},
+    servingRoles: null,
+    rosterNames: {},
     isDatedDoc: false
   };
 }
 
-async function saveCurrentNormalSetlist({ songIds, setlistKeys, sortMode }) {
+async function saveCurrentNormalSetlist(overrides = {}) {
+  const cur = getActiveNormalSetlistConfig();
+  const merged = {
+    songIds: overrides.songIds !== undefined ? overrides.songIds : cur.songIds,
+    setlistKeys: overrides.setlistKeys !== undefined ? overrides.setlistKeys : cur.setlistKeys,
+    sortMode: overrides.sortMode !== undefined ? overrides.sortMode : cur.sortMode,
+    cueNotes: overrides.cueNotes !== undefined ? overrides.cueNotes : cur.cueNotes,
+    youtubeLinks: overrides.youtubeLinks !== undefined ? overrides.youtubeLinks : cur.youtubeLinks,
+    servingRoles: overrides.servingRoles !== undefined ? overrides.servingRoles : cur.servingRoles,
+    rosterNames: overrides.rosterNames !== undefined ? overrides.rosterNames : cur.rosterNames
+  };
   const userEmail = state.user?.email || 'editor';
   await saveSundaySetlistForDateToCloud(
     state.activeSection,
     state.selectedSundayDate,
-    { songIds, setlistKeys, sortMode },
+    merged,
     userEmail
   );
   if (state.selectedSundayDate === getUpcomingSundayIso()) {
     await saveSetlistConfigToCloud(
       state.activeSection,
-      { songIds, setlistKeys, sortMode },
+      merged,
       userEmail
     );
   }
+}
+
+// --- Serving Role & Roster Helpers ---
+function getRoleLabel(roleKey) {
+  const meta = SERVING_ROLE_META[roleKey];
+  if (!meta) return roleKey;
+  return tr(meta.titleKey);
+}
+
+function getActiveServiceRosterData() {
+  if (state.mode === 'joint') {
+    const evt = getActiveJointEvent();
+    const roles = Array.isArray(evt?.servingRoles) && evt.servingRoles.length > 0
+      ? evt.servingRoles.filter((r) => ALL_SERVING_ROLES.includes(r))
+      : [...ALL_SERVING_ROLES];
+    return {
+      roles: roles.length > 0 ? roles : [...ALL_SERVING_ROLES],
+      rosterNames: evt?.rosterNames || {},
+      isCustom: Array.isArray(evt?.servingRoles) && evt.servingRoles.length > 0
+    };
+  }
+  const cfg = getActiveNormalSetlistConfig();
+  const roles = Array.isArray(cfg.servingRoles) && cfg.servingRoles.length > 0
+    ? cfg.servingRoles.filter((r) => ALL_SERVING_ROLES.includes(r))
+    : [...ALL_SERVING_ROLES];
+  return {
+    roles: roles.length > 0 ? roles : [...ALL_SERVING_ROLES],
+    rosterNames: cfg.rosterNames || {},
+    isCustom: Array.isArray(cfg.servingRoles) && cfg.servingRoles.length > 0
+  };
+}
+
+function applyServingRole(roleKey, { silent = false } = {}) {
+  const clean = ALL_SERVING_ROLES.includes(roleKey) ? roleKey : '';
+  const prevRole = state.servingRole;
+  state.servingRole = clean;
+  safeSetStorage(STORAGE_KEYS.SERVING_ROLE, clean);
+
+  if (clean === 'vocals') {
+    state.stageLyricsOnly = true;
+  } else if (prevRole === 'vocals' && clean && clean !== 'vocals') {
+    state.stageLyricsOnly = false;
+  }
+  if (clean === 'bass') {
+    state.bassShowFullChords = false;
+    state.stageLyricsOnly = false;
+  }
+
+  applyUiPreferences();
+  renderStage();
+
+  if (!silent) {
+    if (!clean) {
+      showToast(state.ui.lang === 'en' ? 'Switched to General View' : '已切回普通浏览视图');
+    } else {
+      const meta = SERVING_ROLE_META[clean];
+      showToast(`${meta.icon} ${getRoleLabel(clean)} · ${tr(meta.hintKey)}`);
+    }
+  }
+}
+
+function openServingRoleModal() {
+  const { roles, rosterNames } = getActiveServiceRosterData();
+  el.roleModalTitle.textContent = tr('roleModalTitle');
+  el.roleModalSub.textContent = tr('roleModalSub');
+  el.btnRoleClear.textContent = tr('roleClearBtn');
+  el.rolePickerGrid.innerHTML = '';
+
+  for (const roleKey of roles) {
+    const meta = SERVING_ROLE_META[roleKey];
+    if (!meta) continue;
+    const assignedName = (rosterNames[roleKey] || '').trim();
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `role-card-btn${state.servingRole === roleKey ? ' selected' : ''}`;
+    btn.innerHTML = `
+      <div class="role-card-top">
+        <span class="role-card-title">${meta.icon} ${escapeHtml(tr(meta.titleKey))}</span>
+        ${assignedName ? `<span class="role-card-member">${escapeHtml(assignedName)}</span>` : ''}
+      </div>
+      <div class="role-card-hint">${escapeHtml(tr(meta.hintKey))}</div>
+    `;
+    btn.addEventListener('click', () => {
+      applyServingRole(roleKey);
+      closeServingRoleModal();
+    });
+    el.rolePickerGrid.appendChild(btn);
+  }
+  el.servingRoleModal.hidden = false;
+}
+
+function closeServingRoleModal() {
+  el.servingRoleModal.hidden = true;
+}
+
+function openSundayRosterModal() {
+  if (state.mode === 'joint') {
+    const evt = getActiveJointEvent();
+    if (evt) openJointEventModal(evt);
+    return;
+  }
+  const canEdit = canEditSongs();
+  const dmy = formatDmyDate(state.selectedSundayDate);
+  const { roles, rosterNames } = getActiveServiceRosterData();
+  const activeSet = new Set(roles);
+
+  el.sundayRosterTitle.textContent = `${tr('sundayRosterTitle')} (${dmy})`;
+  el.sundayRosterHint.textContent = canEdit
+    ? tr('sundayRosterHint')
+    : (state.ui.lang === 'en' ? `Active serving roster for ${dmy} (arranged by worship leader):` : `${dmy} 本主日服侍安排（由领诗设定）：`);
+  el.btnSaveSundayRoster.textContent = tr('sundayRosterSave');
+  el.btnSaveSundayRoster.hidden = !canEdit;
+  el.sundayRosterList.innerHTML = '';
+
+  for (const roleKey of ALL_SERVING_ROLES) {
+    const meta = SERVING_ROLE_META[roleKey];
+    const row = document.createElement('div');
+    row.className = 'roster-row';
+    row.innerHTML = `
+      <label class="roster-row-check">
+        <input type="checkbox" name="sundayRosterRole" value="${roleKey}"${activeSet.has(roleKey) ? ' checked' : ''}${canEdit ? '' : ' disabled'} />
+        <span>${meta.icon} ${escapeHtml(tr(meta.titleKey))}</span>
+      </label>
+      <input type="text" class="roster-row-input" data-roster-name="${roleKey}" maxlength="80"
+        placeholder="${state.ui.lang === 'en' ? 'Member name (optional)' : '服侍同工姓名（选填）'}"
+        value="${escapeHtml(rosterNames[roleKey] || '')}"${canEdit ? '' : ' disabled'} />
+    `;
+    el.sundayRosterList.appendChild(row);
+  }
+  el.sundayRosterModal.hidden = false;
+}
+
+function closeSundayRosterModal() {
+  el.sundayRosterModal.hidden = true;
+}
+
+function openChordDiagramModal(chordStr, { isBassMode = false, capo = 0 } = {}) {
+  const clean = String(chordStr || '').trim();
+  if (!clean) return;
+  const bassNote = extractBassNote(clean);
+  const isEn = state.ui.lang === 'en';
+  el.chordDiagramTitle.textContent = clean;
+
+  const subParts = [];
+  if (isBassMode && clean.includes('/')) {
+    subParts.push(isEn ? `Bass plays: ${bassNote} (from ${clean})` : `Bass 弹根音：${bassNote}（原和弦 ${clean}）`);
+  } else if (clean.includes('/')) {
+    subParts.push(isEn ? `Slash chord · Bass note: ${bassNote}` : `斜杠和弦 · 低音/Bass 弹 ${bassNote}`);
+  }
+  if (capo > 0 && !isBassMode) {
+    subParts.push(`Capo ${capo}`);
+  }
+  el.chordDiagramSubtitle.textContent = subParts.join(' · ') || tr('chordDiagramHint');
+
+  const pianoSvg = renderPianoDiagramSvg(clean);
+  const guitarSvg = renderGuitarDiagramSvg(clean);
+  const pianoFirst = ['piano1', 'piano2', 'leader'].includes(state.servingRole);
+
+  const pianoCard = `
+    <div class="diagram-card${pianoFirst ? ' primary-instrument' : ''}">
+      <div class="diagram-card-label">🎹 Piano Keyboard</div>
+      ${pianoSvg}
+    </div>`;
+  const guitarCard = `
+    <div class="diagram-card${!pianoFirst ? ' primary-instrument' : ''}">
+      <div class="diagram-card-label">🎸 Guitar Fretboard</div>
+      ${guitarSvg}
+    </div>`;
+
+  el.chordDiagramBody.innerHTML = pianoFirst ? (pianoCard + guitarCard) : (guitarCard + pianoCard);
+  el.chordDiagramModal.hidden = false;
+}
+
+function closeChordDiagramModal() {
+  el.chordDiagramModal.hidden = true;
 }
 
 // --- Department Isolation & Joint Mode Selectors ---
@@ -802,6 +1133,74 @@ function ensureCurrentSongSelected() {
     const sortedPool = sortWorshipSongs(getVisibleSongs());
     state.ui.currentSongId = setlistSongs[0]?.id || sortedPool[0]?.id || null;
   }
+}
+
+// --- Cinematic 3D Zoom-Through Login Welcome Animation ---
+function clearWelcomeTimers() {
+  for (const id of welcomeTimers) clearTimeout(id);
+  welcomeTimers = [];
+}
+
+function finishLoginWelcomeOverlay(onDone) {
+  clearWelcomeTimers();
+  el.loginWelcomeOverlay.hidden = true;
+  el.loginWelcomeOverlay.classList.remove('zoom-through');
+  el.appShell.classList.remove('app-entering', 'app-entered');
+  if (typeof onDone === 'function') onDone();
+}
+
+function playLoginWelcomeAnimation(onDone) {
+  if (!el.loginWelcomeOverlay) {
+    if (typeof onDone === 'function') onDone();
+    return;
+  }
+  clearWelcomeTimers();
+  el.loginWelcomeOverlay.classList.remove('zoom-through');
+
+  // Re-clone scene so 3D CSS animations always restart from frame 0 cleanly
+  const scene = el.loginWelcomeOverlay.querySelector('.login-welcome-scene');
+  if (scene) {
+    const clone = scene.cloneNode(true);
+    scene.parentNode.replaceChild(clone, scene);
+    el.welcomeEyebrow = clone.querySelector('#welcome-eyebrow');
+    el.welcomeTitle = clone.querySelector('#welcome-title');
+    el.welcomeMember = clone.querySelector('#welcome-member');
+    el.welcomeSub = clone.querySelector('#welcome-sub');
+  }
+
+  const memberName = (state.myProfile?.name || state.user?.displayName || '').trim();
+  const isEn = state.ui.lang === 'en';
+  const isTa = state.ui.lang === 'ta';
+  el.welcomeEyebrow.textContent = tr('loginWelcomeTop');
+  el.welcomeTitle.textContent = tr('loginWelcomeMain');
+  el.welcomeSub.textContent = tr('loginWelcomeSub');
+  el.welcomeMember.textContent = memberName
+    ? (isEn ? `Hello, ${memberName}` : isTa ? `வணக்கம், ${memberName}` : `你好，${memberName}`)
+    : '';
+
+  el.appShell.classList.remove('app-entered');
+  el.appShell.classList.add('app-entering');
+  el.loginWelcomeOverlay.hidden = false;
+
+  const skipHandler = () => {
+    el.loginWelcomeOverlay.removeEventListener('click', skipHandler);
+    finishLoginWelcomeOverlay(onDone);
+  };
+  el.loginWelcomeOverlay.addEventListener('click', skipHandler);
+
+  // Phase 2: Zoom IN and fly straight THROUGH the 3D KAOG logo into the website!
+  const tZoom = setTimeout(() => {
+    el.loginWelcomeOverlay.classList.add('zoom-through');
+    el.appShell.classList.remove('app-entering');
+    el.appShell.classList.add('app-entered');
+  }, 1220);
+  welcomeTimers.push(tZoom);
+
+  const tDone = setTimeout(() => {
+    el.loginWelcomeOverlay.removeEventListener('click', skipHandler);
+    finishLoginWelcomeOverlay(onDone);
+  }, 2160);
+  welcomeTimers.push(tDone);
 }
 
 // --- Minimalist Logo Illumination Intro Animation (Entering Joint Worship) ---
@@ -985,11 +1384,20 @@ function subscribeToActiveSectionSetlist() {
         state.legacySetlist = cfg.songIds;
         state.legacySetlistKeys = cfg.setlistKeys || {};
         state.legacySetlistSortMode = cfg.sortMode === 'alpha' ? 'alpha' : 'custom';
+        state.legacyCueNotes = cfg.cueNotes || {};
+        state.legacyYoutubeLinks = cfg.youtubeLinks || {};
+        state.legacyServingRoles = Array.isArray(cfg.servingRoles) ? cfg.servingRoles : null;
+        state.legacyRosterNames = cfg.rosterNames || {};
       } else {
         state.legacySetlist = targetSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
         state.legacySetlistKeys = {};
         state.legacySetlistSortMode = 'custom';
+        state.legacyCueNotes = {};
+        state.legacyYoutubeLinks = {};
+        state.legacyServingRoles = null;
+        state.legacyRosterNames = {};
       }
+      saveOfflineSnapshot();
       if (state.mode === 'normal') {
         ensureCurrentSongSelected();
         renderAll();
@@ -1230,6 +1638,44 @@ function parseSongBpm(tempoStr) {
   return val >= 35 && val <= 220 ? val : null;
 }
 
+function getEffectiveBpm(song) {
+  if (typeof state.bpmOverride === 'number' && state.bpmOverride >= 40 && state.bpmOverride <= 210) {
+    return state.bpmOverride;
+  }
+  return parseSongBpm(song?.tempo) || 72;
+}
+
+function playMetronomeClickSound(isAccent) {
+  if (!state.bpmSoundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!state.audioCtx) state.audioCtx = new AudioCtx();
+    if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
+    const now = state.audioCtx.currentTime;
+    const osc = state.audioCtx.createOscillator();
+    const gain = state.audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isAccent ? 1040 : 720, now);
+    gain.gain.setValueAtTime(isAccent ? 0.22 : 0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(state.audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  } catch {}
+}
+
+function updateMetronomeLeds(activeBeatIdx = -1) {
+  document.querySelectorAll('#metronome-strip .metro-led').forEach((dot) => {
+    const b = parseInt(dot.dataset.beat, 10);
+    dot.classList.remove('lit', 'lit-accent');
+    if (b === activeBeatIdx) {
+      dot.classList.add(b === 0 ? 'lit-accent' : 'lit');
+    }
+  });
+}
+
 function stopBpmFlash() {
   state.bpmRunning = false;
   if (state.bpmTimer) {
@@ -1237,6 +1683,40 @@ function stopBpmFlash() {
     state.bpmTimer = null;
   }
   el.btnBpmFlash.classList.remove('running', 'pulse-beat', 'pulse-accent');
+  updateMetronomeLeds(-1);
+  if (el.metronomeStrip) {
+    el.metronomeStrip.hidden = state.servingRole !== 'drums';
+  }
+}
+
+function startBpmTimer() {
+  if (state.bpmTimer) {
+    clearInterval(state.bpmTimer);
+    state.bpmTimer = null;
+  }
+  const song = getCurrentSong();
+  const bpm = getEffectiveBpm(song);
+  el.bpmText.textContent = `${bpm} BPM`;
+  state.bpmRunning = true;
+  el.btnBpmFlash.classList.add('running');
+  if (el.metronomeStrip) el.metronomeStrip.hidden = false;
+
+  const intervalMs = Math.round(60000 / bpm);
+  const pulse = () => {
+    if (!state.bpmRunning) return;
+    const beatIdx = state.bpmBeat % 4;
+    const isBeatOne = beatIdx === 0;
+    state.bpmBeat++;
+    el.btnBpmFlash.classList.remove('pulse-beat', 'pulse-accent');
+    el.btnBpmFlash.classList.add(isBeatOne ? 'pulse-accent' : 'pulse-beat');
+    updateMetronomeLeds(beatIdx);
+    playMetronomeClickSound(isBeatOne);
+    setTimeout(() => {
+      el.btnBpmFlash.classList.remove('pulse-beat', 'pulse-accent');
+    }, Math.min(180, Math.floor(intervalMs * 0.42)));
+  };
+  pulse();
+  state.bpmTimer = setInterval(pulse, intervalMs);
 }
 
 function toggleBpmFlash() {
@@ -1244,25 +1724,8 @@ function toggleBpmFlash() {
     stopBpmFlash();
     return;
   }
-  const song = getCurrentSong();
-  const bpm = parseSongBpm(song?.tempo) || 72;
-  state.bpmRunning = true;
   state.bpmBeat = 0;
-  el.btnBpmFlash.classList.add('running');
-
-  const intervalMs = Math.round(60000 / bpm);
-  const pulse = () => {
-    if (!state.bpmRunning) return;
-    const isBeatOne = (state.bpmBeat % 4) === 0;
-    state.bpmBeat++;
-    el.btnBpmFlash.classList.remove('pulse-beat', 'pulse-accent');
-    el.btnBpmFlash.classList.add(isBeatOne ? 'pulse-accent' : 'pulse-beat');
-    setTimeout(() => {
-      el.btnBpmFlash.classList.remove('pulse-beat', 'pulse-accent');
-    }, Math.min(180, Math.floor(intervalMs * 0.42)));
-  };
-  pulse();
-  state.bpmTimer = setInterval(pulse, intervalMs);
+  startBpmTimer();
 }
 
 // --- Sidebar Toggle ---
@@ -1501,12 +1964,15 @@ async function startAuthenticatedAppSession(user) {
   state.selectedSundayDate = getUpcomingSundayIso();
 
   // Check if user scanned a Normal Sunday QR code (?section=...&date=...)
+  let enteredViaSundayQr = false;
   if (state.pendingSundayTarget && state.pendingSundayTarget.date) {
     if (['Chinese', 'English', 'Tamil'].includes(state.pendingSundayTarget.section)) {
       state.activeSection = state.pendingSundayTarget.section;
     }
     state.selectedSundayDate = state.pendingSundayTarget.date;
     state.ui.activeTab = 'setlist';
+    enteredViaSundayQr = true;
+    state.pendingQrRolePrompt = true;
     try { sessionStorage.removeItem(SUNDAY_TARGET_SESSION_KEY); } catch {}
     showToast(
       state.ui.lang === 'en'
@@ -1521,6 +1987,7 @@ async function startAuthenticatedAppSession(user) {
     state.activeJointEventId = state.pendingJointEventId;
     state.ui.activeTab = 'setlist';
     enteredViaJointQr = true;
+    state.pendingQrRolePrompt = true;
     try { sessionStorage.removeItem(JOINT_EVENT_SESSION_KEY); } catch {}
   } else {
     state.mode = 'normal';
@@ -1530,13 +1997,34 @@ async function startAuthenticatedAppSession(user) {
 
   if (state.songs.length === 0) {
     state.songs = mergeCatalogWithCloudSongs([], []);
-    state.legacySetlist = state.activeSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
+    if (state.legacySetlist.length === 0 && state.activeSection === 'Chinese') {
+      state.legacySetlist = [...DEFAULT_SETLIST_IDS];
+    }
     ensureCurrentSongSelected();
   }
 
   renderAll();
-  if (enteredViaJointQr) {
-    playJointIntroAnimation(() => checkPendingJointRestorePrompt());
+
+  const afterWelcomeDone = () => {
+    if (state.pendingQrRolePrompt) {
+      state.pendingQrRolePrompt = false;
+      openServingRoleModal();
+    } else if (enteredViaJointQr) {
+      checkPendingJointRestorePrompt();
+    }
+  };
+
+  // Play the luxury 3D Login Welcome Zoom-Through animation once per login session!
+  const animKey = `${LOGIN_ANIM_SESSION_PREFIX}${user.uid}`;
+  let alreadyPlayedWelcome = false;
+  try { alreadyPlayedWelcome = sessionStorage.getItem(animKey) === '1'; } catch {}
+  if (!alreadyPlayedWelcome) {
+    try { sessionStorage.setItem(animKey, '1'); } catch {}
+    playLoginWelcomeAnimation(afterWelcomeDone);
+  } else if (enteredViaJointQr) {
+    playJointIntroAnimation(afterWelcomeDone);
+  } else if (enteredViaSundayQr) {
+    afterWelcomeDone();
   }
 
   // Live watch own profile for immediate Kick enforcement
@@ -1588,6 +2076,7 @@ async function startAuthenticatedAppSession(user) {
     subscribeSundaySetlists(
       (bySec) => {
         state.sundaySetlistsBySection = bySec;
+        saveOfflineSnapshot();
         if (state.pendingSundayTarget && state.mode === 'normal') {
           const ordered = getOrderedSetlistSongs();
           if (ordered.length > 0) state.ui.currentSongId = ordered[0].id;
@@ -1600,6 +2089,9 @@ async function startAuthenticatedAppSession(user) {
         if (!el.calendarModal.hidden && state.calendarContext === 'normal') {
           renderCalendarModal();
         }
+        if (!el.servingRoleModal.hidden && state.mode === 'normal') {
+          openServingRoleModal();
+        }
       },
       (err) => console.warn('sundaySetlists listener:', err)
     )
@@ -1610,6 +2102,7 @@ async function startAuthenticatedAppSession(user) {
     subscribeJointEvents(
       (events) => {
         state.jointEvents = events;
+        saveOfflineSnapshot();
         const activeEvts = getActiveJointEvents();
 
         if (state.pendingJointEventId) {
@@ -1631,6 +2124,9 @@ async function startAuthenticatedAppSession(user) {
         }
         if (!el.calendarModal.hidden && state.calendarContext === 'joint') {
           renderCalendarModal();
+        }
+        if (!el.servingRoleModal.hidden && state.mode === 'joint') {
+          openServingRoleModal();
         }
       },
       (err) => console.warn('jointEvents listener:', err)
@@ -1702,6 +2198,10 @@ async function startAuthenticatedAppSession(user) {
 }
 
 function showSignedOutGate() {
+  const prevUid = state.user?.uid;
+  if (prevUid) {
+    try { sessionStorage.removeItem(`${LOGIN_ANIM_SESSION_PREFIX}${prevUid}`); } catch {}
+  }
   clearCloudSubscriptions();
   state.user = null;
   state.myProfile = null;
@@ -1764,8 +2264,36 @@ function applyUiPreferences() {
   }
 
   document.body.classList.toggle('stage-focus', state.ui.stageFocus);
+  document.body.classList.toggle('stage-lyrics-only', state.stageLyricsOnly);
   document.body.classList.toggle('sidebar-collapsed', state.ui.sidebarCollapsedDesktop);
   el.btnExitFocus.hidden = !state.ui.stageFocus;
+
+  // Serving Role pill & Lyrics-Only toggle & Offline status badge
+  if (state.servingRole && SERVING_ROLE_META[state.servingRole]) {
+    const rm = SERVING_ROLE_META[state.servingRole];
+    el.btnServingRole.textContent = `${rm.icon} ${tr(rm.titleKey)}`;
+    el.btnServingRole.classList.add('role-active');
+  } else {
+    el.btnServingRole.textContent = tr('rolePickerBtn');
+    el.btnServingRole.classList.remove('role-active');
+  }
+
+  el.btnStageLyricsOnly.classList.toggle('tool-active', state.stageLyricsOnly);
+  el.btnStageLyricsOnly.textContent = state.stageLyricsOnly ? tr('stageLyricsOnlyOn') : tr('stageLyricsOnlyOff');
+
+  if (el.offlineStatusBadge) {
+    el.offlineStatusBadge.classList.toggle('online', state.isOnline);
+    el.offlineStatusBadge.classList.toggle('offline', !state.isOnline);
+    el.offlineStatusBadge.textContent = state.isOnline ? tr('offlineReady') : tr('offlineActive');
+  }
+
+  if (el.btnBpmSound) {
+    el.btnBpmSound.classList.toggle('sound-on', state.bpmSoundEnabled);
+    el.btnBpmSound.textContent = state.bpmSoundEnabled ? tr('metroSoundOn') : tr('metroSoundOff');
+  }
+  if (el.metronomeStrip) {
+    el.metronomeStrip.hidden = !(state.bpmRunning || state.servingRole === 'drums');
+  }
 
   el.btnWakeLock.classList.toggle('tool-active', state.wakeLockEnabled);
   el.btnWakeLock.textContent = state.wakeLockEnabled ? tr('wakeOn') : tr('wakeOff');
@@ -1785,10 +2313,11 @@ function applyUiPreferences() {
   el.jointEventControls.hidden = !isJoint;
   el.jointStageExtras.hidden = !isJoint;
 
-  // Normal Sunday Calendar Date Display
+  // Normal Sunday Calendar Date, Roster & QR Display
   const dmy = formatDmyDate(state.selectedSundayDate);
   const isUpcomingSun = state.selectedSundayDate === getUpcomingSundayIso();
   el.normalDateLabel.textContent = isUpcomingSun ? `${dmy} (${tr('calendarThisSunday')})` : dmy;
+  el.btnOpenSundayRoster.textContent = tr('rosterBtn');
   el.btnShareNormalQr.textContent = tr('shareSundayQrBtn');
 
   el.tabSetlistLabel.textContent = isJoint ? tr('tabJointEvents') : tr('tabSetlist');
@@ -1828,8 +2357,10 @@ function applyUiPreferences() {
   el.btnNewJointEvent.textContent = tr('newEventBtn');
   el.btnEditJointEvent.textContent = tr('editEventBtn');
   el.btnShareJointEvent.textContent = tr('shareEventBtn');
-  el.jointCueLabel.textContent = tr('cueNoteLabel');
-  el.btnEditCue.textContent = tr('editCueBtn');
+  el.songCueLabel.textContent = tr('cueNoteLabel');
+  el.btnEditSongCue.textContent = tr('editCueBtn');
+  el.btnEditSongYt.textContent = tr('editYtBtn');
+  el.linkSongYt.textContent = tr('ytRefBtn');
 
   el.tabSetlist.classList.toggle('active', state.ui.activeTab === 'setlist');
   el.tabLibrary.classList.toggle('active', state.ui.activeTab === 'library');
@@ -2135,12 +2666,15 @@ function renderStage() {
     el.songTitle.textContent = emptyTitle;
     el.songMeta.textContent = '';
     el.btnBpmFlash.hidden = true;
+    el.metronomeStrip.hidden = true;
     el.chordSheet.innerHTML = `<div style="padding:36px 12px;color:var(--text-secondary);font-size:15px;line-height:1.7;">${emptyHint}</div>`;
     el.sheetAttribution.hidden = true;
     el.keyButtons.innerHTML = '';
     el.keyStatusBadge.textContent = '';
+    el.roleModeBar.hidden = true;
+    el.normalRosterDetails.hidden = true;
+    el.songCueBar.hidden = true;
     el.jointRosterDetails.hidden = true;
-    el.jointCueBar.hidden = true;
     el.jointLangFilter.hidden = true;
     return;
   }
@@ -2150,6 +2684,7 @@ function renderStage() {
   const isMinorSong = origKey.endsWith('m');
   const isEn = state.ui.lang === 'en';
   const isTa = state.ui.lang === 'ta';
+  const isBassRootActive = state.servingRole === 'bass' && !state.bassShowFullChords;
 
   el.songTitle.textContent = getDisplaySongTitle(song);
   const origLabel = isEn ? 'Orig Key' : isTa ? 'அசல்' : '原调';
@@ -2165,9 +2700,10 @@ function renderStage() {
     song.tempo
   ].filter(Boolean).join(' · ');
 
-  const bpmVal = parseSongBpm(song.tempo);
+  const bpmVal = getEffectiveBpm(song);
   el.btnBpmFlash.hidden = false;
-  el.bpmText.textContent = `${bpmVal || 72} BPM`;
+  el.bpmText.textContent = `${bpmVal} BPM`;
+  el.metronomeStrip.hidden = !(state.bpmRunning || state.servingRole === 'drums');
 
   el.keyButtons.innerHTML = '';
   const soundingBaseIdx = getKeyIndex(soundingKey);
@@ -2199,7 +2735,11 @@ function renderStage() {
   const bcastPrefix = usingBroadcast
     ? (isJoint ? (isEn ? '📢 Event ' : '📢 活动定调 ') : (isEn ? '📢 Sunday ' : '📢 主日定调 '))
     : '';
-  if (capo > 0) {
+  if (isBassRootActive) {
+    el.keyStatusBadge.textContent = isEn
+      ? `${bcastPrefix}Bass Root Key: ${soundingKey}${shiftLabel} (B/D# → D#)`
+      : `${bcastPrefix}Bass 实音 ${soundingKey} 调${shiftLabel}（仅显根音）`;
+  } else if (capo > 0) {
     el.keyStatusBadge.textContent = isEn
       ? `${bcastPrefix}Key ${soundingKey}${shiftLabel} | Capo ${capo} → Play ${playedKey}`
       : `${bcastPrefix}音高: ${soundingKey}${shiftLabel} | Capo ${capo} → 弹 ${playedKey} 调`;
@@ -2213,7 +2753,78 @@ function renderStage() {
       : `${bcastPrefix}原调 ${origKey}（未转调）`;
   }
 
-  const parsedLines = parseChordProForRender(song.content, displayShift, playedKey);
+  // Render Serving Role Mode Adaptive Banner
+  if (state.servingRole && SERVING_ROLE_META[state.servingRole]) {
+    const rm = SERVING_ROLE_META[state.servingRole];
+    el.roleModeBar.hidden = false;
+    el.roleModeBar.classList.toggle('bass-active', isBassRootActive);
+    el.roleModeText.textContent = tr(rm.bannerKey);
+    el.btnRoleModeSwitch.textContent = isEn ? 'Switch Role' : isTa ? 'பணி மாற்று' : '切换岗位';
+
+    if (state.servingRole === 'bass') {
+      el.btnRoleModeAction.hidden = false;
+      el.btnRoleModeAction.textContent = state.bassShowFullChords ? tr('bassShowRootBtn') : tr('bassShowFullBtn');
+    } else if (state.servingRole === 'vocals') {
+      el.btnRoleModeAction.hidden = false;
+      el.btnRoleModeAction.textContent = state.stageLyricsOnly ? tr('stageLyricsOnlyOn') : tr('stageLyricsOnlyOff');
+    } else if (state.servingRole === 'drums') {
+      el.btnRoleModeAction.hidden = false;
+      el.btnRoleModeAction.textContent = state.bpmRunning
+        ? (isEn ? '⏹ Stop BPM' : '⏹ 停止节拍')
+        : (isEn ? `▶ Start ${bpmVal} BPM` : `▶ 开启 ${bpmVal} BPM 节拍灯`);
+    } else {
+      el.btnRoleModeAction.hidden = true;
+    }
+  } else {
+    el.roleModeBar.hidden = true;
+  }
+
+  // Render Normal Sunday Roster summary (strictly Normal Mode only!)
+  const normalCfg = !isJoint ? getActiveNormalSetlistConfig() : null;
+  if (!isJoint && normalCfg) {
+    const hasRosterInfo = (Array.isArray(normalCfg.servingRoles) && normalCfg.servingRoles.length > 0) ||
+      Object.keys(normalCfg.rosterNames || {}).length > 0;
+    el.normalRosterDetails.hidden = !hasRosterInfo;
+    if (hasRosterInfo) {
+      const { roles, rosterNames } = getActiveServiceRosterData();
+      const dmy = formatDmyDate(state.selectedSundayDate);
+      el.normalRosterSummary.textContent = isEn
+        ? `📋 Sunday Serving Roster (${dmy} · ${roles.length} roles)`
+        : `📋 本主日服侍表（${dmy} · 共 ${roles.length} 个岗位）`;
+      el.normalRosterChips.innerHTML = roles.map((rKey) => {
+        const meta = SERVING_ROLE_META[rKey];
+        const name = (rosterNames[rKey] || '').trim();
+        return `<span class="roster-chip">${meta ? meta.icon : ''} ${escapeHtml(getRoleLabel(rKey))}${name ? `：<strong>${escapeHtml(name)}</strong>` : ''}</span>`;
+      }).join('');
+    }
+  } else {
+    el.normalRosterDetails.hidden = true;
+  }
+
+  // Unified Per-Song Cue Note & YouTube Practice Reference Bar (works in BOTH Normal Sunday & Joint Event!)
+  const canEdit = canEditSongs();
+  const activeCue = isJoint
+    ? (activeEvt?.cueNotes?.[song.id] || '').trim()
+    : (normalCfg?.cueNotes?.[song.id] || '').trim();
+  const rawYt = isJoint
+    ? (activeEvt?.youtubeLinks?.[song.id] || '').trim()
+    : (normalCfg?.youtubeLinks?.[song.id] || '').trim();
+  const safeYt = sanitizeSafeHttpUrl(rawYt);
+
+  const showCueBar = (!isJoint || Boolean(activeEvt)) && (Boolean(activeCue) || Boolean(safeYt) || canEdit);
+  el.songCueBar.hidden = !showCueBar;
+  if (showCueBar) {
+    el.songCueText.textContent = activeCue || (isEn ? 'No cue note yet — add flow cue or practice link' : '暂无转场提示，点击右侧可添加给乐队的备注或原曲链接');
+    el.linkSongYt.hidden = !safeYt;
+    if (safeYt) el.linkSongYt.href = safeYt;
+    el.btnEditSongCue.hidden = !canEdit;
+    el.btnEditSongYt.hidden = !canEdit;
+  }
+
+  // Bass Root Mode uses sounding key directly (Bass guitar never uses guitar Capo!)
+  const effectiveShift = isBassRootActive ? transposeSteps : displayShift;
+  const effectiveTargetKey = isBassRootActive ? soundingKey : playedKey;
+  const parsedLines = parseChordProForRender(song.content, effectiveShift, effectiveTargetKey);
 
   if (isJoint && activeEvt) {
     const roster = (activeEvt.roster || '').trim();
@@ -2222,12 +2833,6 @@ function renderStage() {
       el.jointRosterSummary.textContent = `📋 ${tr('eventRosterTitle')} · ${activeEvt.title}`;
       el.jointRosterText.textContent = roster;
     }
-
-    const cue = (activeEvt.cueNotes?.[song.id] || '').trim();
-    const canEdit = canEditSongs();
-    el.jointCueBar.hidden = !(cue || canEdit);
-    el.btnEditCue.hidden = !canEdit;
-    el.jointCueText.textContent = cue || (isEn ? 'No cue note yet — click Edit to add transition cue' : '暂无转场提示，点击右侧「✎ 提示」添加给乐队/同工');
 
     const foundLangs = new Set();
     for (const item of parsedLines) {
@@ -2243,7 +2848,6 @@ function renderStage() {
     });
   } else {
     el.jointRosterDetails.hidden = true;
-    el.jointCueBar.hidden = true;
     el.jointLangFilter.hidden = true;
     state.jointLangSectionFilter = 'ALL';
   }
@@ -2276,7 +2880,26 @@ function renderStage() {
 
         const chordSpan = document.createElement('span');
         chordSpan.className = 'chord-tok';
-        chordSpan.textContent = seg.chord || '\u00A0';
+        if (seg.chord) {
+          chordSpan.classList.add('chord-clickable');
+          chordSpan.dataset.chord = seg.chord;
+          if (isBassRootActive) {
+            const bassOnly = extractBassNote(seg.chord);
+            chordSpan.textContent = bassOnly;
+            chordSpan.classList.add('bass-root-tok');
+            if (seg.chord.includes('/')) {
+              chordSpan.classList.add('bass-slash-changed');
+              chordSpan.title = `${seg.chord} → Bass: ${bassOnly}`;
+            } else {
+              chordSpan.title = `${seg.chord} (Bass: ${bassOnly})`;
+            }
+          } else {
+            chordSpan.textContent = seg.chord;
+            chordSpan.title = isEn ? `Tap to view ${seg.chord} diagram` : `点击查看 ${seg.chord} 指法图`;
+          }
+        } else {
+          chordSpan.textContent = '\u00A0';
+        }
 
         const lyricSpan = document.createElement('span');
         lyricSpan.className = 'lyric-tok';
@@ -2331,6 +2954,7 @@ function renderNavigation() {
 function selectSong(songId) {
   stopAutoScroll();
   stopBpmFlash();
+  state.bpmOverride = null;
   state.ui.currentSongId = songId;
   state.jointLangSectionFilter = 'ALL';
   saveUiPrefs();
@@ -2535,6 +3159,12 @@ function openJointEventModal(evt = null, presetDate = '') {
     document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
       cb.checked = secSet.has(cb.value);
     });
+    const roleSet = new Set(
+      Array.isArray(evt.servingRoles) && evt.servingRoles.length > 0 ? evt.servingRoles : ALL_SERVING_ROLES
+    );
+    document.querySelectorAll('input[name="jointEventRoles"]').forEach((cb) => {
+      cb.checked = roleSet.has(cb.value);
+    });
   } else {
     const defaultDate = presetDate || getUpcomingSundayIso();
     el.jointEventModalTitle.textContent = state.ui.lang === 'en' ? 'New Joint Worship Event' : '新建联合敬拜活动';
@@ -2543,6 +3173,9 @@ function openJointEventModal(evt = null, presetDate = '') {
     el.inputEventDate.value = defaultDate;
     el.inputEventRoster.value = '';
     document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
+      cb.checked = true;
+    });
+    document.querySelectorAll('input[name="jointEventRoles"]').forEach((cb) => {
       cb.checked = true;
     });
   }
@@ -2584,6 +3217,16 @@ function openShareQrModal(kind) {
 
   el.eventShareUrl.value = shareUrl;
   el.eventQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(shareUrl)}`;
+
+  // Show active serving roles preview so Worship Leader can confirm QR role choices before sharing
+  const { roles } = getActiveServiceRosterData();
+  el.shareRolesPreview.innerHTML = roles.map((rKey) => {
+    const meta = SERVING_ROLE_META[rKey];
+    return `<span class="roster-chip">${meta ? meta.icon : ''} ${escapeHtml(getRoleLabel(rKey))}</span>`;
+  }).join('');
+  el.btnShareEditRoster.hidden = !canEditSongs();
+  el.btnShareEditRoster.textContent = state.ui.lang === 'en' ? '📋 Edit Serving Roles' : '📋 调整本场服侍岗位表';
+
   el.eventShareModal.hidden = false;
 }
 
@@ -2616,6 +3259,13 @@ function openPdfModal() {
   el.btnPdfBundleKey.textContent = tr('pdfBundleWithKey');
   el.btnPdfBundleLyrics.textContent = tr('pdfBundleLyricsOnly');
 
+  el.projSectionTitle.textContent = tr('projSectionTitle');
+  el.btnProjSingleTxt.textContent = tr('projSingleTxt');
+  el.btnProjSinglePptx.textContent = tr('projSinglePptx');
+  el.btnProjSetlistTxt.textContent = tr('projSetlistTxt');
+  el.btnProjSetlistPptx.textContent = tr('projSetlistPptx');
+  el.projSetlistRow.hidden = setlistSongs.length === 0;
+
   el.pdfModal.hidden = false;
 }
 
@@ -2633,7 +3283,10 @@ async function triggerPdfDownload(includeChords) {
     const headerLabel = isJoint && activeEvt
       ? `KAOG 联合敬拜 · ${activeEvt.title}`
       : `${getBrandTitleForCurrentContext()} · ${formatDmyDate(state.selectedSundayDate)}`;
-    const cueNote = isJoint && activeEvt ? (activeEvt.cueNotes?.[song.id] || '') : '';
+    const normalCfg = !isJoint ? getActiveNormalSetlistConfig() : null;
+    const cueNote = isJoint && activeEvt
+      ? (activeEvt.cueNotes?.[song.id] || '')
+      : (normalCfg?.cueNotes?.[song.id] || '');
     const enrichedSong = { ...song, title: getDisplaySongTitle(song) };
 
     const info = await downloadSongAsPdf({
@@ -2685,6 +3338,7 @@ async function triggerSetlistBundlePdf(includeChords) {
       ? `KAOG联合敬拜-${activeEvt.title}`
       : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
 
+    const normalCfg = !isJoint ? getActiveNormalSetlistConfig() : null;
     const configs = setlistSongs.map((s) => {
       const keys = getEffectiveSongKeys(s);
       return {
@@ -2698,7 +3352,9 @@ async function triggerSetlistBundlePdf(includeChords) {
         headerLabel: isJoint && activeEvt
           ? `KAOG 联合敬拜 · ${activeEvt.title}`
           : `${getBrandTitleForCurrentContext()} · ${formatDmyDate(state.selectedSundayDate)}`,
-        cueNote: isJoint && activeEvt ? (activeEvt.cueNotes?.[s.id] || '') : ''
+        cueNote: isJoint && activeEvt
+          ? (activeEvt.cueNotes?.[s.id] || '')
+          : (normalCfg?.cueNotes?.[s.id] || '')
       };
     });
     const info = await downloadSetlistBundleAsPdf(configs, includeChords, bundleLabel);
@@ -3373,9 +4029,137 @@ function bindEvents() {
     } catch {}
   });
 
-  // Normal Sunday Calendar & QR Share Buttons
+  // Normal Sunday Calendar, Roster & QR Share Buttons
   el.btnOpenNormalCalendar.addEventListener('click', () => openCalendarModal('normal'));
+  el.btnOpenSundayRoster.addEventListener('click', openSundayRosterModal);
   el.btnShareNormalQr.addEventListener('click', () => openShareQrModal('normal'));
+
+  // Serving Role Picker & Lyrics-Only Stage Controls
+  el.btnServingRole.addEventListener('click', openServingRoleModal);
+  el.btnRoleModeSwitch.addEventListener('click', openServingRoleModal);
+  el.btnCloseRoleModal.addEventListener('click', closeServingRoleModal);
+  el.servingRoleModal.addEventListener('click', (e) => {
+    if (e.target === el.servingRoleModal) closeServingRoleModal();
+  });
+  el.btnRoleClear.addEventListener('click', () => {
+    applyServingRole('');
+    closeServingRoleModal();
+  });
+
+  el.btnRoleModeAction.addEventListener('click', () => {
+    if (state.servingRole === 'bass') {
+      state.bassShowFullChords = !state.bassShowFullChords;
+      renderStage();
+      showToast(state.bassShowFullChords ? '已临时显示完整和弦' : '已切回 Bass 根音模式 (B/D# → D#)');
+    } else if (state.servingRole === 'vocals') {
+      state.stageLyricsOnly = !state.stageLyricsOnly;
+      applyUiPreferences();
+    } else if (state.servingRole === 'drums') {
+      toggleBpmFlash();
+      renderStage();
+    }
+  });
+
+  el.btnStageLyricsOnly.addEventListener('click', () => {
+    state.stageLyricsOnly = !state.stageLyricsOnly;
+    applyUiPreferences();
+    renderStage();
+    showToast(
+      state.stageLyricsOnly
+        ? (state.ui.lang === 'en' ? 'Lyrics-Only Stage Mode ON' : '已开启大字纯歌词模式（隐藏和弦）')
+        : (state.ui.lang === 'en' ? 'Chords restored' : '已恢复显示和弦')
+    );
+  });
+
+  // Sunday Serving Roster Editor Modal
+  el.btnCloseSundayRoster.addEventListener('click', closeSundayRosterModal);
+  el.btnCancelSundayRoster.addEventListener('click', closeSundayRosterModal);
+  el.sundayRosterModal.addEventListener('click', (e) => {
+    if (e.target === el.sundayRosterModal) closeSundayRosterModal();
+  });
+  el.sundayRosterForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!requireEditPermission()) return;
+    const checkedRoles = [...el.sundayRosterList.querySelectorAll('input[name="sundayRosterRole"]:checked')].map((c) => c.value);
+    const nextRoles = checkedRoles.length > 0 ? checkedRoles : [...ALL_SERVING_ROLES];
+    const nextRosterNames = {};
+    el.sundayRosterList.querySelectorAll('input[data-roster-name]').forEach((inp) => {
+      const k = inp.dataset.rosterName;
+      const v = inp.value.trim();
+      if (k && v) nextRosterNames[k] = v;
+    });
+    el.btnSaveSundayRoster.disabled = true;
+    try {
+      await saveCurrentNormalSetlist({
+        servingRoles: nextRoles,
+        rosterNames: nextRosterNames
+      });
+      closeSundayRosterModal();
+      showToast(
+        state.ui.lang === 'en'
+          ? `Saved ${formatDmyDate(state.selectedSundayDate)} serving roster (${nextRoles.length} roles)`
+          : `已保存 ${formatDmyDate(state.selectedSundayDate)} 服侍岗位表（${nextRoles.length} 个岗位，扫码者将看到此表）`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('保存服侍岗位表失败，请检查权限');
+    } finally {
+      el.btnSaveSundayRoster.disabled = false;
+    }
+  });
+
+  // Clickable Chord Diagrams (Event delegation on #chord-sheet)
+  el.chordSheet.addEventListener('click', (e) => {
+    const tok = e.target.closest('.chord-tok.chord-clickable');
+    if (!tok) return;
+    const chord = tok.dataset.chord;
+    if (!chord) return;
+    const song = getCurrentSong();
+    const keys = song ? getEffectiveSongKeys(song) : { capo: 0 };
+    const isBassRootActive = state.servingRole === 'bass' && !state.bassShowFullChords;
+    openChordDiagramModal(chord, { isBassMode: isBassRootActive, capo: keys.capo });
+  });
+  el.btnCloseChordDiagram.addEventListener('click', closeChordDiagramModal);
+  el.chordDiagramModal.addEventListener('click', (e) => {
+    if (e.target === el.chordDiagramModal) closeChordDiagramModal();
+  });
+
+  // Share Modal quick jump to edit roster
+  el.btnShareEditRoster.addEventListener('click', () => {
+    closeEventShareModal();
+    openSundayRosterModal();
+  });
+
+  // Enhanced Metronome Controls (- / + BPM & Audio Click toggle)
+  el.btnBpmMinus.addEventListener('click', () => {
+    const song = getCurrentSong();
+    state.bpmOverride = Math.max(40, getEffectiveBpm(song) - 2);
+    el.bpmText.textContent = `${state.bpmOverride} BPM`;
+    if (state.bpmRunning) startBpmTimer();
+  });
+  el.btnBpmPlus.addEventListener('click', () => {
+    const song = getCurrentSong();
+    state.bpmOverride = Math.min(210, getEffectiveBpm(song) + 2);
+    el.bpmText.textContent = `${state.bpmOverride} BPM`;
+    if (state.bpmRunning) startBpmTimer();
+  });
+  el.btnBpmSound.addEventListener('click', () => {
+    state.bpmSoundEnabled = !state.bpmSoundEnabled;
+    applyUiPreferences();
+    if (state.bpmSoundEnabled && !state.bpmRunning) toggleBpmFlash();
+  });
+
+  // Online / Offline Reactive Indicator
+  window.addEventListener('online', () => {
+    state.isOnline = true;
+    applyUiPreferences();
+    showToast(state.ui.lang === 'en' ? 'Back online — cloud sync active' : '网络已恢复，云端同步已连接');
+  });
+  window.addEventListener('offline', () => {
+    state.isOnline = false;
+    applyUiPreferences();
+    showToast(state.ui.lang === 'en' ? 'Offline Mode — using local cached setlist & songbook' : '已切换离线模式：本地缓存歌单与歌库照常使用');
+  });
 
   // Joint Worship Calendar & Event Controls
   el.btnOpenJointCalendar.addEventListener('click', () => openCalendarModal('joint'));
@@ -3434,27 +4218,70 @@ function bindEvents() {
     });
   });
 
-  // Joint Worship Cue Note Quick Edit
-  el.btnEditCue.addEventListener('click', async () => {
+  // Unified Per-Song Cue Note & YouTube Practice Link Quick Edit (Normal Sunday + Joint Event)
+  el.btnEditSongCue.addEventListener('click', async () => {
     if (!requireEditPermission()) return;
-    const evt = getActiveJointEvent();
     const song = getCurrentSong();
-    if (!evt || !song) return;
-    const currentCue = evt.cueNotes?.[song.id] || '';
+    if (!song) return;
+    const isJoint = state.mode === 'joint';
+    const evt = isJoint ? getActiveJointEvent() : null;
+    if (isJoint && !evt) return;
+    const curCfg = !isJoint ? getActiveNormalSetlistConfig() : null;
+    const currentCue = isJoint ? (evt.cueNotes?.[song.id] || '') : (curCfg.cueNotes?.[song.id] || '');
     const promptMsg = state.ui.lang === 'en'
-      ? `Enter transition / worship cue note for "${getDisplaySongTitle(song)}" (leave empty to clear):`
-      : `请输入《${getDisplaySongTitle(song)}》在本场联合活动的转场/敬拜提示（留空清除）：`;
+      ? `Enter flow / transition cue note for "${getDisplaySongTitle(song)}" (leave empty to clear):`
+      : `请输入《${getDisplaySongTitle(song)}》的敬拜/转场提示（留空清除）：`;
     const next = prompt(promptMsg, currentCue);
     if (next === null) return;
-    const nextCues = { ...(evt.cueNotes || {}) };
+    const nextCues = { ...(isJoint ? (evt.cueNotes || {}) : (curCfg.cueNotes || {})) };
     if (next.trim()) nextCues[song.id] = next.trim().slice(0, 500);
     else delete nextCues[song.id];
     try {
-      await saveJointEventToCloud({ ...evt, cueNotes: nextCues }, state.user.email);
-      showToast(state.ui.lang === 'en' ? 'Cue note saved!' : '转场提示已同步给全团！');
+      if (isJoint) {
+        await saveJointEventToCloud({ ...evt, cueNotes: nextCues }, state.user.email);
+      } else {
+        await saveCurrentNormalSetlist({ cueNotes: nextCues });
+      }
+      showToast(state.ui.lang === 'en' ? 'Cue note saved!' : '敬拜提示已同步给全团！');
     } catch (err) {
       console.error(err);
       showToast('保存提示失败');
+    }
+  });
+
+  el.btnEditSongYt.addEventListener('click', async () => {
+    if (!requireEditPermission()) return;
+    const song = getCurrentSong();
+    if (!song) return;
+    const isJoint = state.mode === 'joint';
+    const evt = isJoint ? getActiveJointEvent() : null;
+    if (isJoint && !evt) return;
+    const curCfg = !isJoint ? getActiveNormalSetlistConfig() : null;
+    const currentYt = isJoint ? (evt.youtubeLinks?.[song.id] || '') : (curCfg.youtubeLinks?.[song.id] || '');
+    const promptMsg = state.ui.lang === 'en'
+      ? `Paste YouTube practice reference URL for "${getDisplaySongTitle(song)}" (leave empty to clear):`
+      : `请粘贴《${getDisplaySongTitle(song)}》的 YouTube 原曲练习链接（留空清除）：`;
+    const next = prompt(promptMsg, currentYt);
+    if (next === null) return;
+    const trimmed = next.trim();
+    const safeUrl = trimmed ? sanitizeSafeHttpUrl(trimmed) : '';
+    if (trimmed && !safeUrl) {
+      showToast(state.ui.lang === 'en' ? 'Please enter a valid http(s) URL' : '请输入有效的 https:// 链接');
+      return;
+    }
+    const nextLinks = { ...(isJoint ? (evt.youtubeLinks || {}) : (curCfg.youtubeLinks || {})) };
+    if (safeUrl) nextLinks[song.id] = safeUrl;
+    else delete nextLinks[song.id];
+    try {
+      if (isJoint) {
+        await saveJointEventToCloud({ ...evt, youtubeLinks: nextLinks }, state.user.email);
+      } else {
+        await saveCurrentNormalSetlist({ youtubeLinks: nextLinks });
+      }
+      showToast(state.ui.lang === 'en' ? 'Practice link saved!' : '原曲练习链接已同步！');
+    } catch (err) {
+      console.error(err);
+      showToast('保存练习链接失败');
     }
   });
 
@@ -3484,6 +4311,8 @@ function bindEvents() {
     const roster = el.inputEventRoster.value.trim();
     const checkedSecs = [...document.querySelectorAll('input[name="eventSections"]:checked')].map((c) => c.value);
     const sections = checkedSecs.length > 0 ? checkedSecs : ['Chinese', 'English', 'Tamil'];
+    const checkedRoles = [...document.querySelectorAll('input[name="jointEventRoles"]:checked')].map((c) => c.value);
+    const servingRoles = checkedRoles.length > 0 ? checkedRoles : [...ALL_SERVING_ROLES];
 
     try {
       await saveJointEventToCloud(
@@ -3494,9 +4323,12 @@ function bindEvents() {
           date,
           sections,
           roster,
+          servingRoles,
+          rosterNames: existingEvt?.rosterNames || {},
           songIds: existingEvt?.songIds || [],
           eventKeys: existingEvt?.eventKeys || {},
           cueNotes: existingEvt?.cueNotes || {},
+          youtubeLinks: existingEvt?.youtubeLinks || {},
           guestInviteEnabled: true,
           archived: false
         },
@@ -4095,6 +4927,42 @@ function bindEvents() {
   el.btnPdfBundleKey.addEventListener('click', () => triggerSetlistBundlePdf(true));
   el.btnPdfBundleLyrics.addEventListener('click', () => triggerSetlistBundlePdf(false));
 
+  // Projection Lyrics Exports (ProPresenter .txt & PowerPoint .pptx)
+  el.btnProjSingleTxt.addEventListener('click', () => {
+    const song = getCurrentSong();
+    if (!song) return;
+    exportProPresenterTxt([song], getDisplaySongTitle(song));
+    closePdfModal();
+    showToast(state.ui.lang === 'en' ? 'Exported ProPresenter (.txt)' : `已导出 ProPresenter 歌词：${getDisplaySongTitle(song)}`);
+  });
+  el.btnProjSinglePptx.addEventListener('click', () => {
+    const song = getCurrentSong();
+    if (!song) return;
+    exportProjectionPptx([song], getDisplaySongTitle(song));
+    closePdfModal();
+    showToast(state.ui.lang === 'en' ? 'Exported PowerPoint (.pptx)' : `已导出 PowerPoint 投影：${getDisplaySongTitle(song)}`);
+  });
+  el.btnProjSetlistTxt.addEventListener('click', () => {
+    const list = getOrderedSetlistSongs();
+    if (list.length === 0) return;
+    const base = state.mode === 'joint'
+      ? `KAOG联合敬拜-${getActiveJointEvent()?.title || 'Setlist'}`
+      : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
+    exportProPresenterTxt(list, base);
+    closePdfModal();
+    showToast(state.ui.lang === 'en' ? `Exported ${list.length} songs to ProPresenter (.txt)` : `已导出整份歌单（${list.length}首）ProPresenter .txt`);
+  });
+  el.btnProjSetlistPptx.addEventListener('click', () => {
+    const list = getOrderedSetlistSongs();
+    if (list.length === 0) return;
+    const base = state.mode === 'joint'
+      ? `KAOG联合敬拜-${getActiveJointEvent()?.title || 'Setlist'}`
+      : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
+    exportProjectionPptx(list, base);
+    closePdfModal();
+    showToast(state.ui.lang === 'en' ? `Exported ${list.length} songs to PowerPoint (.pptx)` : `已导出整份歌单（${list.length}首）PowerPoint 投影 .pptx`);
+  });
+
   el.btnStageFocus.addEventListener('click', () => {
     state.ui.stageFocus = true;
     applyUiPreferences();
@@ -4178,7 +5046,10 @@ function bindEvents() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (e.key === 'Escape') {
-      if (!el.jointRestoreModal.hidden) el.jointRestoreModal.hidden = true;
+      if (!el.chordDiagramModal.hidden) closeChordDiagramModal();
+      else if (!el.servingRoleModal.hidden) closeServingRoleModal();
+      else if (!el.sundayRosterModal.hidden) closeSundayRosterModal();
+      else if (!el.jointRestoreModal.hidden) el.jointRestoreModal.hidden = true;
       else if (!el.jointExitModal.hidden) el.jointExitModal.hidden = true;
       else if (!el.calendarModal.hidden) closeCalendarModal();
       else if (!el.eventShareModal.hidden) closeEventShareModal();
@@ -4209,21 +5080,30 @@ function registerSW() {
 async function init() {
   // Self-healing guard: if browser served an older cached index.html alongside fresh app.js,
   // automatically fetch fresh HTML once (preserving query params like ?date= or ?jointEvent=)
-  if (!el.normalDateLabel || !el.calendarModal || !el.jointIntroOverlay || !el.jointExitModal) {
+  if (
+    !el.normalDateLabel ||
+    !el.calendarModal ||
+    !el.jointIntroOverlay ||
+    !el.jointExitModal ||
+    !el.loginWelcomeOverlay ||
+    !el.servingRoleModal ||
+    !el.sundayRosterModal ||
+    !el.chordDiagramModal
+  ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v22') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v22', '1');
+      if (sessionStorage.getItem('wc_html_heal_v28') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v28', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=22`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=28`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v22'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v28'); } catch {}
   }
 
   capturePendingUrlParams();
