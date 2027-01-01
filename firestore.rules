@@ -7,30 +7,39 @@ rules_version = '2';
 // Authority & Roles:
 //   - Super Admin: Verified email == 'sohminruii@gmail.com'
 //     (request.auth.token.email_verified == true). Always has active access,
-//     can manage all departments, assign/revoke section_leaders, list all users,
-//     restore/hard-delete trashed songs, kick/restore users, and read audit logs.
+//     can manage all departments, assign/revoke section_leaders and
+//     joint_directors, list all users, restore/hard-delete trashed songs,
+//     hard-delete sundaySetlists/jointEvents, kick/restore users, and read
+//     audit logs.
 //   - Active Member: Authenticated user whose users/{uid} document exists,
 //     has profileCompleted == true, and has kicked != true.
 //   - Un-onboarded User: Authenticated user without a completed users/{uid}
 //     profile; allowed to get/create their own users/{uid} doc only, and
-//     blocked from reading songs/config/jointEvents, editing, editRequests, or
-//     pdfDownloads.
+//     blocked from reading songs/config/sundaySetlists/jointEvents, editing,
+//     editRequests, or pdfDownloads.
 //   - Approved Editor: Active Member (completed profile, not kicked) whose
 //     approvedEditors/{request.auth.uid} exists and has approved == true.
 //     Can create/edit/soft-delete active songs, update department/default
-//     setlists, and create/update jointEvents, but cannot restore trashed songs,
-//     permanently hard-delete songs, or delete jointEvents.
+//     setlists and calendar-scheduled sundaySetlists, and create/update active
+//     jointEvents (without touching archive/backup fields), but cannot restore
+//     trashed songs, permanently hard-delete songs/sundaySetlists/jointEvents,
+//     or archive/restore jointEvents.
 //   - Section Leader: Approved Editor whose approvedEditors/{request.auth.uid}
 //     has role == 'section_leader' and leaderSection in ['Chinese', 'English',
 //     'Tamil']. Delegated departmental reviewer who can list editRequests and
 //     approvedEditors, get individual users/{uid} docs to check applicant
 //     sections, approve/update/revoke normal 'editor' roles (never creating,
-//     modifying, or deleting a 'section_leader') and review editRequests
-//     strictly for users in their own leaderSection, and delete jointEvents.
+//     modifying, demoting, or deleting a 'section_leader' or 'joint_director')
+//     and review editRequests strictly for users in their own leaderSection.
+//   - Joint Worship Director: Approved Editor whose
+//     approvedEditors/{request.auth.uid} has role == 'joint_director'.
+//     Has all Approved Editor capabilities plus exclusive authority (alongside
+//     Super Admin) to soft-archive, restore, dismiss restore prompts, or edit
+//     archived jointEvents (hard delete remains Super Admin only).
 //   - Kicked User: User with users/{uid}.kicked == true; blocked from reading
-//     songs/config/jointEvents, editing, acting as section_leader, submitting or
-//     re-applying editRequests, updating their users/{uid} doc, or logging
-//     pdfDownloads.
+//     songs/config/sundaySetlists/jointEvents, editing, acting as
+//     section_leader or joint_director, submitting or re-applying editRequests,
+//     updating their users/{uid} doc, or logging pdfDownloads.
 //
 // Collection: songs
 // Document ID: {songId} (string, 1..128 chars)
@@ -56,6 +65,18 @@ rules_version = '2';
 //   - setlistKeys: map<songId, soundingKey> (optional, size <= 200) - Broadcast keys per song
 //   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
 //
+// Collection: sundaySetlists
+// Document ID: {section}_{YYYY-MM-DD} (e.g., Chinese_2027-01-10, English_2027-01-10, Tamil_2027-01-10)
+// Advance calendar-scheduled Sunday worship setlists per department.
+// Fields:
+//   - section: string (required, immutable via docId, enum ['Chinese', 'English', 'Tamil'])
+//   - date: string (required, immutable via docId, 10 chars, YYYY-MM-DD)
+//   - songIds: list of string song IDs (required, size <= 200)
+//   - updatedAt: int (> 0) or timestamp (required) - Last modification time
+//   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
+//   - setlistKeys: map<songId, soundingKey> (optional, size <= 200, keys 1..128, values 1..12)
+//   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
+//
 // Collection: jointEvents
 // Document ID: {eventId} (string, 1..128 chars)
 // Fields:
@@ -69,7 +90,10 @@ rules_version = '2';
 //   - cueNotes: map<songId, note> (optional, size <= 100, keys 1..128, values 0..500)
 //   - roster: string (optional, 0..3000 chars) - Serving team roster / notes
 //   - guestInviteEnabled: bool (optional) - Whether guest invite UI flag is enabled
-//   - archived: bool (optional) - Whether the joint event is archived
+//   - archived: bool (optional, must be false/absent on create; archive/restore restricted to Super Admin / joint_director)
+//   - archivedAt: int (> 0) or timestamp (optional, archive/restore restricted to Super Admin / joint_director)
+//   - archivedBy: string (optional, 0..150 chars, archive/restore restricted to Super Admin / joint_director)
+//   - restoreDismissed: bool (optional, archive/restore restricted to Super Admin / joint_director)
 //
 // Collection: approvedEditors
 // Document ID: {uid} (Firebase Auth UID of the editor)
@@ -82,7 +106,7 @@ rules_version = '2';
 //   - approved: bool (required) - Whether editor permissions are active
 //   - approvedAt: int (> 0) or timestamp (required) - Approval timestamp
 //   - approvedBy: string (required, 1..150 chars) - Approver identifier
-//   - role: string (optional, enum ['editor', 'section_leader']) - Editor tier
+//   - role: string (optional, enum ['editor', 'section_leader', 'joint_director']) - Editor tier
 //   - leaderSection: string (optional, enum ['', 'Chinese', 'English', 'Tamil']) - Managed section
 //
 // Collection: editRequests
@@ -181,6 +205,15 @@ service cloud.firestore {
     function isSectionLeader() {
       return isApprovedEditor()
         && get(/databases/$(database)/documents/approvedEditors/$(request.auth.uid)).data.get('role', 'editor') == 'section_leader';
+    }
+
+    function isJointDirector() {
+      return isApprovedEditor()
+        && get(/databases/$(database)/documents/approvedEditors/$(request.auth.uid)).data.get('role', 'editor') == 'joint_director';
+    }
+
+    function canArchiveJointEvent() {
+      return isAdmin() || isJointDirector();
     }
 
     function myLeaderSection() {
@@ -333,11 +366,39 @@ service cloud.firestore {
         );
     }
 
+    function isValidSundaySetlist(data, docId) {
+      let requiredFields = ['section', 'date', 'songIds', 'updatedAt', 'updatedBy'];
+      let allowedFields = ['section', 'date', 'songIds', 'updatedAt', 'updatedBy', 'setlistKeys', 'sortMode'];
+      return hasRequiredFields(requiredFields)
+        && hasOnlyAllowedFields(allowedFields)
+        && data.section is string
+        && data.section in ['Chinese', 'English', 'Tamil']
+        && isValidString(data.date, 10, 10)
+        && data.date.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$')
+        && docId == data.section + '_' + data.date
+        && isValidList(data.songIds, 200)
+        && (
+          data.songIds.size() == 0
+          || (
+            isValidString(data.songIds[0], 1, 128)
+            && isValidString(data.songIds[data.songIds.size() - 1], 1, 128)
+          )
+        )
+        && isValidTimestampOrInt(data.updatedAt)
+        && isValidString(data.updatedBy, 1, 150)
+        && (!('setlistKeys' in data) || isValidBoundedStringMap(data.setlistKeys, 200, 1, 12))
+        && (
+          !('sortMode' in data)
+          || (data.sortMode is string && data.sortMode in ['custom', 'alpha'])
+        );
+    }
+
     function isValidJointEvent(data, eventId) {
       let requiredFields = ['title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy'];
       let allowedFields = [
         'title', 'date', 'sections', 'songIds', 'updatedAt', 'updatedBy',
-        'eventKeys', 'cueNotes', 'roster', 'guestInviteEnabled', 'archived'
+        'eventKeys', 'cueNotes', 'roster', 'guestInviteEnabled',
+        'archived', 'archivedAt', 'archivedBy', 'restoreDismissed'
       ];
       return eventId.size() >= 1
         && eventId.size() <= 128
@@ -359,6 +420,9 @@ service cloud.firestore {
         && (!('roster' in data) || isValidString(data.roster, 0, 3000))
         && (!('guestInviteEnabled' in data) || data.guestInviteEnabled is bool)
         && (!('archived' in data) || data.archived is bool)
+        && (!('archivedAt' in data) || isValidTimestampOrInt(data.archivedAt))
+        && (!('archivedBy' in data) || isValidString(data.archivedBy, 0, 150))
+        && (!('restoreDismissed' in data) || data.restoreDismissed is bool)
         && isValidTimestampOrInt(data.updatedAt)
         && isValidString(data.updatedBy, 1, 150);
     }
@@ -378,7 +442,7 @@ service cloud.firestore {
         && data.approved is bool
         && isValidTimestampOrInt(data.approvedAt)
         && isValidString(data.approvedBy, 1, 150)
-        && (!('role' in data) || (data.role is string && data.role in ['editor', 'section_leader']))
+        && (!('role' in data) || (data.role is string && data.role in ['editor', 'section_leader', 'joint_director']))
         && (!('leaderSection' in data) || (data.leaderSection is string && data.leaderSection in ['', 'Chinese', 'English', 'Tamil']));
     }
 
@@ -527,17 +591,43 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 3. Joint Worship Events (Multi-department combined services)
+    // 3. Calendar-Scheduled Sunday Worship Setlists ({section}_{YYYY-MM-DD})
+    match /sundaySetlists/{docId} {
+      allow read: if hasActiveAccess();
+      allow create: if canEdit()
+        && isValidSundaySetlist(request.resource.data, docId);
+      allow update: if canEdit()
+        && isValidSundaySetlist(request.resource.data, docId);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Joint Worship Events (Multi-department combined services + safe exit-archive/restore)
     match /jointEvents/{eventId} {
       allow read: if hasActiveAccess();
       allow create: if canEdit()
-        && isValidJointEvent(request.resource.data, eventId);
+        && isValidJointEvent(request.resource.data, eventId)
+        && request.resource.data.get('archived', false) == false
+        && (
+          canArchiveJointEvent()
+          || (
+            !('archivedAt' in request.resource.data)
+            && request.resource.data.get('archivedBy', '') == ''
+            && request.resource.data.get('restoreDismissed', false) == false
+          )
+        );
       allow update: if canEdit()
-        && isValidJointEvent(request.resource.data, eventId);
-      allow delete: if isAdmin() || isSectionLeader();
+        && isValidJointEvent(request.resource.data, eventId)
+        && (
+          canArchiveJointEvent()
+          || (
+            resource.data.get('archived', false) != true
+            && areImmutableFieldsUnchanged(['archived', 'archivedAt', 'archivedBy', 'restoreDismissed'])
+          )
+        );
+      allow delete: if isAdmin();
     }
 
-    // 4. Approved Editors Registry (Admin + Section-Leader delegated RBAC; contains PII)
+    // 5. Approved Editors Registry (Admin + Section-Leader delegated RBAC; contains PII)
     match /approvedEditors/{uid} {
       allow get: if isAdmin() || isOwner(uid) || isSectionLeaderForUser(uid);
       allow list: if isAdmin() || isSectionLeader();
@@ -556,7 +646,7 @@ service cloud.firestore {
           isAdmin()
           || (
             isSectionLeaderForUser(uid)
-            && resource.data.get('role', 'editor') != 'section_leader'
+            && resource.data.get('role', 'editor') == 'editor'
             && request.resource.data.get('role', 'editor') == 'editor'
             && request.resource.data.get('leaderSection', '') == ''
           )
@@ -567,11 +657,11 @@ service cloud.firestore {
       allow delete: if isAdmin()
         || (
           isSectionLeaderForUser(uid)
-          && resource.data.get('role', 'editor') != 'section_leader'
+          && resource.data.get('role', 'editor') == 'editor'
         );
     }
 
-    // 5. Edit Permission Requests (Owner submit/re-apply, Admin/Section Leader review; contains PII)
+    // 6. Edit Permission Requests (Owner submit/re-apply, Admin/Section Leader review; contains PII)
     match /editRequests/{uid} {
       allow get: if isAdmin() || isOwner(uid) || isSectionLeaderForUser(uid);
       allow list: if isAdmin() || isSectionLeader();
@@ -601,7 +691,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 6. Unique Member Directory (1 doc per account, contains PII)
+    // 7. Unique Member Directory (1 doc per account, contains PII)
     match /users/{uid} {
       allow get: if isAdmin() || isOwner(uid) || isSectionLeader();
       allow list: if isAdmin();
@@ -634,7 +724,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 7. Immutable PDF Download Audit Log (contains PII)
+    // 8. Immutable PDF Download Audit Log (contains PII)
     match /pdfDownloads/{logId} {
       allow read: if isAdmin();
       allow create: if hasActiveAccess()
