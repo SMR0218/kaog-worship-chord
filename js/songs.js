@@ -4,6 +4,7 @@ export const DEFAULT_SONGS = [
   {
     id: 'song-grace-path',
     title: '恩典之路 (The Path of Grace)',
+    section: 'Chinese',
     artist: '赞美之泉',
     originalKey: 'G',
     tempo: '72 BPM',
@@ -26,6 +27,7 @@ export const DEFAULT_SONGS = [
   {
     id: 'song-stream-of-praise',
     title: '赞美之泉 (Stream of Praise)',
+    section: 'Chinese',
     artist: '赞美之泉',
     originalKey: 'G',
     tempo: '76 BPM',
@@ -44,6 +46,7 @@ export const DEFAULT_SONGS = [
   {
     id: 'song-there-is-a-god',
     title: '有一位神 (There Is a God)',
+    section: 'Chinese',
     artist: '赞美之泉',
     originalKey: 'C',
     tempo: '68 BPM',
@@ -62,6 +65,7 @@ export const DEFAULT_SONGS = [
   {
     id: 'song-a-new-you',
     title: '全新的你 (A New You)',
+    section: 'Chinese',
     artist: '赞美之泉',
     originalKey: 'G',
     tempo: '74 BPM',
@@ -85,6 +89,7 @@ export const DEFAULT_SONGS = [
   {
     id: 'song-footsteps',
     title: '脚步 (Footsteps)',
+    section: 'Chinese',
     artist: '赞美之泉',
     originalKey: 'G',
     tempo: '70 BPM',
@@ -105,6 +110,7 @@ export const DEFAULT_SONGS = [
   {
     id: 'song-ignite',
     title: '点燃 (Ignite)',
+    section: 'Chinese',
     artist: '新店行道会 Top Worship',
     originalKey: 'F',
     tempo: '75 BPM',
