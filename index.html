@@ -10,16 +10,25 @@
   <meta name="apple-mobile-web-app-title" content="KAOG中文部" />
   <title>KAOG中文部 · 敬拜团和弦谱</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
-  <link rel="stylesheet" href="./styles.css?v=20" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=21" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=21" />
+  <link rel="stylesheet" href="./styles.css?v=21" />
 </head>
 <body class="chord-yellow">
+  <!-- Minimalist Joint Worship Logo Intro Animation Overlay -->
+  <div id="joint-intro-overlay" class="joint-intro-overlay" hidden aria-live="polite">
+    <div class="joint-intro-stage">
+      <div class="joint-intro-glow"></div>
+      <img src="./logo.png?v=21" alt="KAOG" class="joint-intro-logo" />
+      <div class="joint-intro-divider"></div>
+      <div id="joint-intro-text" class="joint-intro-text">进入联合敬拜</div>
+    </div>
+  </div>
+
   <!-- Auth Loading Overlay -->
   <div id="auth-loading" class="auth-gate" aria-live="polite">
     <div class="auth-card auth-loading-card">
-      <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo" />
+      <img src="./logo.png?v=21" alt="KAOG中文部" class="auth-logo" />
       <div class="auth-title">KAOG中文部</div>
       <div class="auth-sub">Loading...</div>
     </div>
@@ -28,7 +37,7 @@
   <!-- Mandatory Google Login / Sign Up Gate -->
   <div id="auth-gate" class="auth-gate" hidden>
     <div class="auth-card">
-      <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo" />
+      <img src="./logo.png?v=21" alt="KAOG中文部" class="auth-logo" />
       <h1 class="auth-title">KAOG中文部</h1>
       <div class="auth-sub">敬拜团和弦谱 · Worship Chord Sheets</div>
       <p class="auth-desc">
@@ -52,7 +61,7 @@
   <!-- Post-Login Language Choice Gate (Chinese | English | Tamil) -->
   <div id="lang-gate" class="auth-gate" hidden>
     <div class="auth-card">
-      <img src="./icon-192.png" alt="KAOG" class="auth-logo auth-logo-sm" />
+      <img src="./logo.png?v=21" alt="KAOG" class="auth-logo auth-logo-sm" />
       <h1 class="auth-title">选择语言 / Choose Language</h1>
       <div class="auth-sub">选择后界面将只显示您选择的语言</div>
       <div class="lang-choice-grid lang-choice-3">
@@ -76,7 +85,7 @@
   <!-- Mandatory Profile Onboarding / Self-Edit Gate (Renders strictly in chosen single language) -->
   <div id="profile-gate" class="auth-gate" hidden>
     <div class="auth-card profile-card">
-      <img src="./icon-192.png" alt="KAOG中文部" class="auth-logo auth-logo-sm" />
+      <img src="./logo.png?v=21" alt="KAOG中文部" class="auth-logo auth-logo-sm" />
       <h1 id="profile-gate-title" class="auth-title">完善个人资料</h1>
       <div id="profile-gate-sub" class="auth-sub">请填写以下信息后即可进入歌库</div>
 
@@ -152,10 +161,10 @@
     <aside id="sidebar" class="sidebar" aria-label="歌库与主日歌单">
       <div class="sidebar-header">
         <div class="brand">
-          <img src="./icon.svg" alt="" class="brand-icon" />
+          <img src="./logo.png?v=21" alt="KAOG" class="brand-icon" />
           <div>
             <div id="brand-title" class="brand-title">KAOG中文部</div>
-            <div id="brand-sub" class="brand-sub">本部门敬拜和弦谱</div>
+            <div id="brand-sub" class="brand-sub">敬拜团和弦谱</div>
           </div>
         </div>
         <button id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="关闭侧边栏">✕</button>
@@ -168,12 +177,24 @@
         </button>
       </div>
 
-      <!-- Joint Worship Event Selector (ONLY visible inside Joint Worship Mode!) -->
+      <!-- Normal Sunday Calendar & QR Share Bar (ONLY visible in Normal Mode!) -->
+      <div id="normal-calendar-bar" class="normal-calendar-bar normal-only">
+        <button type="button" id="btn-open-normal-calendar" class="calendar-trigger-btn" title="选择主日日期提前排歌">
+          <span>📅</span>
+          <span id="normal-date-label">本周主日</span>
+        </button>
+        <button type="button" id="btn-share-normal-qr" class="mini-btn qr-mini-btn" title="生成本主日歌单二维码供乐手伴唱扫码">
+          📱 二维码
+        </button>
+      </div>
+
+      <!-- Joint Worship Event Selector & Calendar (ONLY visible inside Joint Worship Mode!) -->
       <div id="joint-event-controls" class="joint-event-controls joint-only" hidden>
         <select id="joint-event-select" class="joint-event-select" aria-label="选择联合敬拜活动"></select>
         <div class="joint-event-btns">
-          <button type="button" id="btn-new-joint-event" class="mini-btn" hidden>+ 新建活动</button>
-          <button type="button" id="btn-edit-joint-event" class="mini-btn" hidden>⚙️ 活动/排班</button>
+          <button type="button" id="btn-open-joint-calendar" class="mini-btn">📅 日历</button>
+          <button type="button" id="btn-new-joint-event" class="mini-btn" hidden>+ 新建</button>
+          <button type="button" id="btn-edit-joint-event" class="mini-btn" hidden>⚙️ 排班</button>
           <button type="button" id="btn-share-joint-event" class="mini-btn">📱 二维码</button>
         </div>
       </div>
@@ -649,29 +670,85 @@ G        D/F#    Em        Bm
           <label for="input-event-roster">同工排班表（主领、司琴、吉他、贝斯、鼓手、音控、投影等）</label>
           <textarea id="input-event-roster" rows="5" maxlength="2800" placeholder="主领：&#10;司琴：&#10;电/木吉他：&#10;鼓手/贝斯：&#10;音控/投影："></textarea>
         </div>
-        <div class="modal-footer" style="justify-content:space-between;">
-          <button type="button" id="btn-delete-joint-event" class="btn btn-danger" hidden>删除此活动</button>
-          <div style="display:flex;gap:8px;margin-left:auto;">
-            <button type="button" id="btn-cancel-joint-modal" class="btn btn-ghost">取消</button>
-            <button type="submit" class="btn btn-primary">保存活动</button>
-          </div>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="btn-cancel-joint-modal" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">保存活动</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Joint Worship Event QR Code & Guest Share Modal -->
+  <!-- Interactive Worship Calendar Modal (Works for BOTH Normal Sunday & Joint Worship!) -->
+  <div id="calendar-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="calendar-modal-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="calendar-modal-title">📅 主日排歌日历</h2>
+        <button id="btn-close-calendar-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="cal-nav-bar">
+          <button type="button" id="btn-cal-prev-month" class="mini-btn">◀</button>
+          <div id="cal-month-label" class="cal-month-label">2027年 1月</div>
+          <button type="button" id="btn-cal-next-month" class="mini-btn">▶</button>
+          <button type="button" id="btn-cal-this-sunday" class="mini-btn">本周主日</button>
+        </div>
+        <div id="cal-weekdays" class="cal-weekdays"></div>
+        <div id="cal-days-grid" class="cal-days-grid"></div>
+        <div id="cal-day-summary" class="cal-day-summary"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Joint Worship Exit Modal (Shown ONLY to Super Admin & Joint Worship Director on Exit!) -->
+  <div id="joint-exit-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="joint-exit-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="joint-exit-title">退出联合敬拜确认</h2>
+        <button id="btn-close-joint-exit" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="joint-exit-desc" class="req-status-box"></p>
+        <div class="joint-exit-actions">
+          <button type="button" id="btn-exit-keep-event" class="btn btn-primary btn-full btn-lg">
+            ← 仅退出（保留本次联合歌单）
+          </button>
+          <button type="button" id="btn-exit-archive-event" class="btn btn-danger btn-full">
+            🗑 聚会已结束：确认删除本次歌单并退出（自动云端备份）
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Joint Worship Cloud Backup Restore Prompt Modal (Shown on Re-Entry if a Backup Exists!) -->
+  <div id="joint-restore-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="joint-restore-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="joint-restore-title">♻️ 发现联合敬拜歌单备份</h2>
+        <button id="btn-close-joint-restore" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="joint-restore-desc" class="req-status-box"></p>
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button type="button" id="btn-dismiss-restore-event" class="btn btn-ghost">不需要</button>
+          <button type="button" id="btn-confirm-restore-event" class="btn btn-primary">♻️ 恢复该歌单</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR Code & Share Modal (Works for BOTH Normal Sunday Setlist & Joint Worship Event!) -->
   <div id="event-share-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="event-share-title">
     <div class="modal-card modal-compact">
       <div class="modal-header">
-        <h2 id="event-share-title">📱 联合活动快捷入口 / 二维码</h2>
+        <h2 id="event-share-title">📱 歌单快捷入口 / 二维码</h2>
         <button id="btn-close-share-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
       </div>
       <div class="modal-body" style="align-items:center;text-align:center;">
-        <p id="event-share-desc" class="pdf-modal-desc">客座乐手或跨部门同工扫码登录 Google 后，将自动直达本场联合敬拜歌单：</p>
-        <img id="event-qr-img" class="event-qr-img" alt="Joint Event QR Code" />
+        <p id="event-share-desc" class="pdf-modal-desc">伴唱与乐手扫码登录 Google 后，将直接看到已排好的歌单：</p>
+        <img id="event-qr-img" class="event-qr-img" alt="Worship Setlist QR Code" />
         <input id="event-share-url" type="text" readonly class="admin-search-input" style="text-align:center;font-size:13px;" />
-        <button type="button" id="btn-copy-event-url" class="btn btn-primary btn-full">📋 复制活动专属链接</button>
+        <button type="button" id="btn-copy-event-url" class="btn btn-primary btn-full">📋 复制专属链接</button>
       </div>
     </div>
   </div>
@@ -679,6 +756,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20"></script>
+  <script type="module" src="./js/app.js?v=21"></script>
 </body>
 </html>
