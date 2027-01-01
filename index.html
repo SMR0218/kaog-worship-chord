@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=29" />
+  <link rel="stylesheet" href="./styles.css?v=30" />
 </head>
 <body class="chord-yellow">
   <!-- Codegrid / Realevate-Inspired Editorial Worship Cover Reveal + KAOG Logo Centerpiece + Enter Portal -->
@@ -30,11 +30,13 @@
     <!-- Giant Continuous Horizontal Marquee Behind Pinned Square KAOG Logo -->
     <div class="ri-marquee-stage" aria-hidden="true">
       <div class="ri-marquee-mask">
-        <div class="ri-marquee-track">
-          <span id="welcome-marquee-1" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
-          <span id="welcome-marquee-2" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
-          <span id="welcome-marquee-3" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
-          <span id="welcome-marquee-4" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+        <div class="ri-marquee-rise">
+          <div class="ri-marquee-track">
+            <span id="welcome-marquee-1" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+            <span id="welcome-marquee-2" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+            <span id="welcome-marquee-3" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+            <span id="welcome-marquee-4" class="ri-marquee-chunk">KAOG 敬拜团 · 以心灵和诚实敬拜 · </span>
+          </div>
         </div>
       </div>
     </div>
@@ -421,6 +423,12 @@
 
       <!-- Chord Sheet Viewport -->
       <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
+        <!-- Designated Sunday Worship Leader Quick Banner (Appears automatically when member is assigned as 领诗 on an upcoming Sunday!) -->
+        <div id="leader-duty-banner" class="leader-duty-banner normal-only" hidden>
+          <span id="leader-duty-text"></span>
+          <button type="button" id="btn-jump-leader-sunday" class="mini-btn" hidden>直达排歌定调</button>
+        </div>
+
         <!-- Active Serving Role Adaptive Banner (Shown when member selected a role, e.g. Bass / Vocals / Drums / Piano / Guitar) -->
         <div id="role-mode-bar" class="role-mode-bar" hidden>
           <span id="role-mode-text" class="role-mode-text"></span>
@@ -434,6 +442,7 @@
         <details id="normal-roster-details" class="normal-roster-card normal-only" hidden>
           <summary id="normal-roster-summary">📋 本主日服侍表</summary>
           <div id="normal-roster-chips" class="roster-chips"></div>
+          <pre id="normal-service-notes" class="normal-service-notes" hidden></pre>
         </details>
 
         <!-- Per-Song Cue Note & YouTube Practice Track Bar (Works in BOTH Normal Sunday & Joint Event!) -->
@@ -896,16 +905,61 @@ G        D/F#    Em        Bm
     </div>
   </div>
 
-  <!-- Sunday Serving Roster Configuration Modal (Worship Leader toggles active roles & names) -->
+  <!-- Sunday Serving Roster Configuration Modal (Smart WhatsApp Paste + Editable 7 Roles + Auto-Grant Sunday Leader!) -->
   <div id="sunday-roster-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="sunday-roster-title">
-    <div class="modal-card modal-compact">
+    <div class="modal-card">
       <div class="modal-header">
         <h2 id="sunday-roster-title">📋 主日服侍岗位表</h2>
         <button id="btn-close-sunday-roster" class="icon-btn" aria-label="关闭弹窗">✕</button>
       </div>
       <form id="sunday-roster-form" class="modal-body">
-        <p id="sunday-roster-hint" class="pdf-modal-desc">勾选本日有安排的服侍岗位（伴唱/乐手扫码后将只看到已勾选的岗位），并可填写服侍同工姓名：</p>
+        <!-- Smart WhatsApp Roster Paste & Auto-Assign Box -->
+        <div id="roster-paste-box" class="smart-import-box">
+          <div class="smart-import-header">
+            <span class="smart-badge">✨ 智能粘贴 WhatsApp 服侍表（自动识别日期、岗位与领诗授权）</span>
+          </div>
+          <textarea id="input-roster-paste" rows="5" placeholder="直接粘贴 WhatsApp 主日服侍表，例如：
+*01月03号 异象主日*
+➡️领诗: YVONNE
+➡️伴唱: WINNIE，思薇
+➡️乐手: WEI KANG🥁，ANN,依静🎹，NICHOLAS🎸"></textarea>
+          <div class="smart-actions" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span id="roster-parse-status" class="roster-parse-status">粘贴后点右侧按钮自动填表，下方仍可自由微调</span>
+            <button type="button" id="btn-parse-roster" class="btn btn-accent">⚡ 自动识别并分配岗位</button>
+          </div>
+        </div>
+
+        <div id="roster-detected-meta" class="roster-detected-meta" hidden>
+          <div class="form-row">
+            <div class="form-field">
+              <label for="input-roster-date">📅 服侍日期（自动识别，可修改）</label>
+              <input id="input-roster-date" type="date" />
+            </div>
+            <div class="form-field">
+              <label for="input-roster-theme">🏷 主日主题（选填）</label>
+              <input id="input-roster-theme" type="text" maxlength="80" placeholder="例如：异象主日" />
+            </div>
+          </div>
+        </div>
+
+        <p id="sunday-roster-hint" class="pdf-modal-desc">勾选本日有安排的服侍岗位（伴唱/乐手扫码后将只看到已勾选的岗位），并可微调同工姓名：</p>
         <div id="sunday-roster-list" class="sunday-roster-list"></div>
+
+        <!-- Auto-Grant Sunday Worship Leader Permission Banner & Optional Account Binding -->
+        <div id="roster-leader-grant-box" class="roster-leader-grant-box">
+          <div class="roster-grant-title">🔑 当天领诗自动排歌 / 定调授权</div>
+          <div id="roster-leader-grant-status" class="roster-grant-status"></div>
+          <div id="roster-leader-uid-wrap" class="form-field" style="margin-top:6px;" hidden>
+            <label for="select-roster-leader-uid">绑定指定成员账号（可选，已自动匹配时无需手动改）</label>
+            <select id="select-roster-leader-uid"></select>
+          </div>
+        </div>
+
+        <div id="roster-service-notes-wrap" class="form-field">
+          <label for="input-roster-service-notes">📋 其他主日服侍信息（讲员 / 欢迎 / 总监 / OBS / Cam / P.A. / Pro，自动摘录，可编辑）</label>
+          <textarea id="input-roster-service-notes" rows="4" maxlength="1500" placeholder="讲员、欢迎奉献、影音同工等..."></textarea>
+        </div>
+
         <div class="modal-footer" style="justify-content:flex-end;">
           <button type="button" id="btn-cancel-sunday-roster" class="btn btn-ghost">取消</button>
           <button type="submit" id="btn-save-sunday-roster" class="btn btn-primary">💾 保存本主日服侍表</button>
@@ -931,6 +985,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=29"></script>
+  <script type="module" src="./js/app.js?v=30"></script>
 </body>
 </html>
