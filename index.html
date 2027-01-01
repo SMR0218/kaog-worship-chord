@@ -217,6 +217,35 @@ C        G/B     Am7       D
     </div>
   </div>
 
+  <!-- PDF Export Choice Modal -->
+  <div id="pdf-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="pdf-modal-title">下载单页 PDF</h2>
+        <button id="btn-close-pdf-modal" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="pdf-modal-desc" class="pdf-modal-desc">请选择要导出的版本（所有内容自动排版在一页 A4 内）：</p>
+        <div class="pdf-option-list">
+          <button type="button" id="btn-pdf-with-key" class="pdf-option-card">
+            <div class="pdf-opt-icon">🎸</div>
+            <div class="pdf-opt-text">
+              <div class="pdf-opt-title">含和弦与调性版（With Key）</div>
+              <div id="pdf-opt-key-sub" class="pdf-opt-sub">包含当前调性、变调夹提示与全部和弦 · 单页 A4</div>
+            </div>
+          </button>
+          <button type="button" id="btn-pdf-lyrics-only" class="pdf-option-card">
+            <div class="pdf-opt-icon">🎤</div>
+            <div class="pdf-opt-text">
+              <div class="pdf-opt-title">纯歌词版（Lyrics Only）</div>
+              <div class="pdf-opt-sub">不显示和弦与调性，仅保留清晰段落与歌词 · 单页 A4</div>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
