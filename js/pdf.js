@@ -7,9 +7,9 @@ const A4_HEIGHT_PT = 841.89;
 // 200 DPI A4 canvas for crisp CJK rendering
 const PAGE_W = 1654;
 const PAGE_H = 2339;
-const MARGIN_X = 110;
-const MARGIN_TOP = 110;
-const MARGIN_BOTTOM = 120;
+const MARGIN_X = 105;
+const MARGIN_TOP = 90;
+const MARGIN_BOTTOM = 105;
 const CONTENT_W = PAGE_W - MARGIN_X * 2;
 
 const FONT_LYRIC = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif';
@@ -120,28 +120,28 @@ function renderSongToCanvases({ song, origKey, soundingKey, playedKey, capo, tra
   y += 38;
 
   // --- Body Rendering ---
-  const CHORD_FONT_SIZE = 28;
-  const LYRIC_FONT_SIZE = 34;
-  const CHORD_HEIGHT = 38;
-  const LYRIC_HEIGHT = 48;
-  const LINE_GAP = 22;
+  const CHORD_FONT_SIZE = 27;
+  const LYRIC_FONT_SIZE = 32;
+  const CHORD_HEIGHT = 35;
+  const LYRIC_HEIGHT = 44;
+  const LINE_GAP = 16;
 
   for (const item of parsed) {
     if (item.type === 'blank') {
-      y += 28;
+      y += 18;
       continue;
     }
 
     if (item.type === 'section') {
-      ensureSpace(120);
-      y += 14;
+      ensureSpace(105);
+      y += 8;
       const label = item.label.toUpperCase();
-      ctx.font = `700 24px ${FONT_LYRIC}`;
+      ctx.font = `700 23px ${FONT_LYRIC}`;
       const textW = ctx.measureText(label).width;
-      const pillW = textW + 34;
-      const pillH = 42;
+      const pillW = textW + 32;
+      const pillH = 38;
 
-      drawRoundedRect(ctx, MARGIN_X, y, pillW, pillH, 21);
+      drawRoundedRect(ctx, MARGIN_X, y, pillW, pillH, 19);
       ctx.fillStyle = '#e0f2fe';
       ctx.fill();
       ctx.strokeStyle = '#7dd3fc';
@@ -149,14 +149,15 @@ function renderSongToCanvases({ song, origKey, soundingKey, playedKey, capo, tra
       ctx.stroke();
 
       ctx.fillStyle = '#0369a1';
-      ctx.fillText(label, MARGIN_X + 17, y + 9);
-      y += pillH + 22;
+      ctx.fillText(label, MARGIN_X + 16, y + 8);
+      y += pillH + 16;
       continue;
     }
 
     if (item.type === 'line') {
       const hasChords = item.hasAnyChord;
-      const rowHeight = (hasChords ? CHORD_HEIGHT : 0) + LYRIC_HEIGHT + LINE_GAP;
+      const hasLyrics = item.segments.some((s) => (s.lyric || '').trim().length > 0);
+      const rowHeight = (hasChords ? CHORD_HEIGHT : 0) + (hasLyrics ? LYRIC_HEIGHT : 0) + LINE_GAP;
 
       // Measure all segments and wrap cleanly into visual rows
       const visualRows = [];
