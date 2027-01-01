@@ -115,7 +115,8 @@ const TRAD_TO_SIMP = {
   '協':'协','參':'参','濫':'滥','劇':'剧','楊':'杨','區':'区','勳':'勋','勸':'劝','叢':'丛','塊':'块',
   '層':'层','師':'师','幣':'币','戀':'恋','戲':'戏','擠':'挤','擬':'拟','攝':'摄','攢':'攒','暉':'晖',
   '構':'构','樓':'楼','檢':'检','沖':'冲','淺':'浅','減':'减','湯':'汤','漁':'渔','漢':'汉','潛':'潜',
-  '濁':'浊','濃':'浓','濟':'济','圍':'围','園':'园','奪':'夺','學':'学','實':'实','對':'对','寬':'宽'
+  '濁':'浊','濃':'浓','濟':'济','圍':'围','園':'园','奪':'夺','學':'学','實':'实','對':'对','寬':'宽',
+  '墳':'坟','煉':'炼','鍊':'链','鏽':'锈','纏':'缠','繃':'绷','彌':'弥','禱':'祷','禱':'祷','禱':'祷'
 };
 
 export function toSimplified(str) {
@@ -1075,7 +1076,7 @@ function cleanLiveAdLibs(line) {
   // Drop pure spoken count-in / ad-lib-only lines
   const stripped = s.replace(/[^a-zA-Z0-9\u4e00-\u9fff\s']/g, '').trim().toLowerCase();
   if (!stripped) return '';
-  if (/^(oh|yeah|hey|whoa|ooh|uh|c'mon|come on|yes sir|you got it|let's go|sing it|everybody|let's clap|one two|one two three|one two three four|clap your hands)(\s+(oh|yeah|hey|whoa|ooh|one|two|three|four|sir|come on|c'mon))*$/i.test(stripped)) {
+  if (/^(oh|wo|woah|yeah|hey|whoa|ooh|uh|ah|la|na|c'mon|come on|yes sir|you got it|let's go|sing it|everybody|let's clap|one two|one two three|one two three four|clap your hands)([\s\-]+(oh|wo|woah|yeah|hey|whoa|ooh|ah|la|na|one|two|three|four|sir|come on|c'mon))*$/i.test(stripped)) {
     return '';
   }
   return s;
