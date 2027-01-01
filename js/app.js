@@ -7,6 +7,7 @@ import {
   normalizeKey
 } from './transpose.js';
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
+import { downloadSongAsPdf } from './pdf.js';
 
 const STORAGE_KEYS = {
   SONGS: 'wc_songs_v1',
@@ -27,6 +28,7 @@ const state = {
     searchQuery: '',
     fontSize: 20,
     chordColor: 'yellow', // 'yellow' | 'cyan'
+    themeMode: 'night', // 'night' | 'day'
     stageFocus: false
   }
 };
@@ -52,7 +54,9 @@ const el = {
   btnFontDown: document.getElementById('btn-font-down'),
   btnFontUp: document.getElementById('btn-font-up'),
   fontSizeLabel: document.getElementById('font-size-label'),
+  btnThemeMode: document.getElementById('btn-theme-mode'),
   btnChordColor: document.getElementById('btn-chord-color'),
+  btnDownloadPdf: document.getElementById('btn-download-pdf'),
   btnEditCurrent: document.getElementById('btn-edit-current'),
   btnStageFocus: document.getElementById('btn-stage-focus'),
   btnExitFocus: document.getElementById('btn-exit-focus'),
@@ -155,6 +159,7 @@ function loadState() {
     if (savedUi && typeof savedUi === 'object') {
       state.ui.fontSize = savedUi.fontSize || 20;
       state.ui.chordColor = savedUi.chordColor === 'cyan' ? 'cyan' : 'yellow';
+      state.ui.themeMode = savedUi.themeMode === 'day' ? 'day' : 'night';
       state.ui.activeTab = savedUi.activeTab === 'library' ? 'library' : 'setlist';
       state.ui.currentSongId = savedUi.currentSongId || null;
     }
@@ -185,6 +190,7 @@ function saveUiPrefs() {
   safeSetStorage(STORAGE_KEYS.UI_PREFS, JSON.stringify({
     fontSize: state.ui.fontSize,
     chordColor: state.ui.chordColor,
+    themeMode: state.ui.themeMode,
     activeTab: state.ui.activeTab,
     currentSongId: state.ui.currentSongId
   }));
@@ -232,9 +238,19 @@ function applyUiPreferences() {
   document.documentElement.style.setProperty('--sheet-font-size', `${state.ui.fontSize}px`);
   el.fontSizeLabel.textContent = String(state.ui.fontSize);
 
+  const isDay = state.ui.themeMode === 'day';
+  document.body.classList.toggle('day-mode', isDay);
+  el.btnThemeMode.textContent = isDay ? '🌙 夜间' : '☀ 日间';
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', isDay ? '#f8fafc' : '#0b0f17');
+
   document.body.classList.toggle('chord-cyan', state.ui.chordColor === 'cyan');
   document.body.classList.toggle('chord-yellow', state.ui.chordColor !== 'cyan');
-  el.btnChordColor.textContent = state.ui.chordColor === 'cyan' ? '亮青和弦' : '亮黄和弦';
+  if (isDay) {
+    el.btnChordColor.textContent = state.ui.chordColor === 'cyan' ? '蓝字和弦' : '琥珀和弦';
+  } else {
+    el.btnChordColor.textContent = state.ui.chordColor === 'cyan' ? '亮青和弦' : '亮黄和弦';
+  }
 
   document.body.classList.toggle('stage-focus', state.ui.stageFocus);
   el.btnExitFocus.hidden = !state.ui.stageFocus;
@@ -698,10 +714,43 @@ function bindEvents() {
     applyUiPreferences();
   });
 
+  el.btnThemeMode.addEventListener('click', () => {
+    state.ui.themeMode = state.ui.themeMode === 'day' ? 'night' : 'day';
+    saveUiPrefs();
+    applyUiPreferences();
+    showToast(state.ui.themeMode === 'day' ? '已切换至日间模式 (Day Mode)' : '已切换至夜间舞台模式 (Night Mode)');
+  });
+
   el.btnChordColor.addEventListener('click', () => {
     state.ui.chordColor = state.ui.chordColor === 'yellow' ? 'cyan' : 'yellow';
     saveUiPrefs();
     applyUiPreferences();
+  });
+
+  el.btnDownloadPdf.addEventListener('click', () => {
+    const song = getCurrentSong();
+    if (!song) return;
+    try {
+      const pref = getSongPref(song.id);
+      const origKey = normalizeKey(song.originalKey);
+      const soundingKey = getTransposedKeyName(origKey, pref.transpose);
+      const capo = pref.capo || 0;
+      const displayShift = pref.transpose - capo;
+      const playedKey = getTransposedKeyName(origKey, displayShift);
+      const info = downloadSongAsPdf({
+        song,
+        origKey,
+        soundingKey,
+        playedKey,
+        capo,
+        transposeSteps: pref.transpose,
+        displayShift
+      });
+      showToast(`已生成并下载 PDF：${info.filename}`);
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      showToast('PDF 生成失败，请重试');
+    }
   });
 
   el.btnStageFocus.addEventListener('click', () => {
