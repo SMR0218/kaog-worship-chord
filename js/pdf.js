@@ -332,7 +332,9 @@ function renderSongToSinglePageCanvas({
   includeChords,
   pageNumber = 1,
   totalPages = 1,
-  orderPrefix = ''
+  orderPrefix = '',
+  headerLabel = '',
+  cueNote = ''
 }) {
   const parsed = parseChordProForRender(song.content, displayShift, playedKey);
   const items = prepareItems(parsed, includeChords);
@@ -342,7 +344,7 @@ function renderSongToSinglePageCanvas({
 
   // --- Left-Aligned Header ---
   ctx.textBaseline = 'top';
-  const churchLabel = includeChords ? 'KAOG中文部 · 敬拜团和弦谱' : 'KAOG中文部 · 敬拜歌词谱';
+  const churchLabel = headerLabel || (includeChords ? 'KAOG中文部 · 敬拜团和弦谱' : 'KAOG中文部 · 敬拜歌词谱');
   ctx.fillStyle = '#64748b';
   ctx.font = `700 24px ${FONT_LYRIC}`;
   ctx.fillText(churchLabel, MARGIN_X, y);
@@ -407,6 +409,20 @@ function renderSongToSinglePageCanvas({
     ctx.fillStyle = '#475569';
     ctx.fillText(metaText, MARGIN_X, y);
     y += 40;
+  }
+
+  if (cueNote && cueNote.trim()) {
+    ctx.font = `700 23px ${FONT_LYRIC}`;
+    const cueStr = `提示: ${cueNote.trim()}`.slice(0, 120);
+    drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 40, 10);
+    ctx.fillStyle = '#fefce8';
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#854d0e';
+    ctx.fillText(cueStr, MARGIN_X + 14, y + 8);
+    y += 50;
   }
 
   ctx.strokeStyle = '#cbd5e1';
@@ -674,7 +690,9 @@ export async function downloadSongAsPdf({
   capo,
   transposeSteps,
   displayShift,
-  includeChords = true
+  includeChords = true,
+  headerLabel = '',
+  cueNote = ''
 }) {
   const canvas = renderSongToSinglePageCanvas({
     song,
@@ -685,6 +703,8 @@ export async function downloadSongAsPdf({
     transposeSteps,
     displayShift,
     includeChords,
+    headerLabel,
+    cueNote,
     pageNumber: 1,
     totalPages: 1
   });
@@ -706,9 +726,9 @@ export async function downloadSongAsPdf({
  * Bundle an entire Sunday Setlist into ONE multi-page A4 PDF (1 song per full A4 page,
  * each with KAOG 加影神召会 bottom watermark + page X / N).
  */
-export async function downloadSetlistBundleAsPdf(songConfigs, includeChords = true) {
+export async function downloadSetlistBundleAsPdf(songConfigs, includeChords = true, bundleLabel = 'KAOG本周歌单') {
   if (!Array.isArray(songConfigs) || songConfigs.length === 0) {
-    throw new Error('本周歌单为空');
+    throw new Error('歌单为空');
   }
   const totalPages = songConfigs.length;
   const jpegPages = songConfigs.map((cfg, idx) => {
@@ -725,7 +745,8 @@ export async function downloadSetlistBundleAsPdf(songConfigs, includeChords = tr
   const pdfBytes = buildMultiPagePdf(jpegPages, PAGE_W, PAGE_H);
   const now = new Date();
   const dateTag = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const filename = `KAOG本周歌单-${dateTag}-${includeChords ? '含和弦' : '纯歌词'}.pdf`;
+  const safeLabel = String(bundleLabel || 'KAOG歌单').replace(/[\\/:*?"<>|]/g, '_');
+  const filename = `${safeLabel}-${dateTag}-${includeChords ? '含和弦' : '纯歌词'}.pdf`;
 
   const delivery = await deliverPdfBytes(pdfBytes, filename);
   return { filename, pageCount: totalPages, byteLength: pdfBytes.length, ...delivery };
