@@ -361,3 +361,170 @@ export async function adminRevokeEditor(uid) {
     });
   }
 }
+
+// --- Unique Member Profiles, Visit Counter, Kick Spam Accounts & PDF Download Audit Log ---
+
+export function formatSectionLabel(section, otherSection = '') {
+  if (section === 'Chinese') return '中文部 (Chinese)';
+  if (section === 'English') return '英文部 (English)';
+  if (section === 'Tamil') return '淡米尔部 (Tamil)';
+  if (section === 'Others') return otherSection ? `其他: ${otherSection}` : '其他 (Others)';
+  return section || '未填写';
+}
+
+export function subscribeMyUserProfile(uid, onUpdate) {
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      onUpdate(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+    },
+    (err) => {
+      console.warn('myUserProfile listener:', err);
+      onUpdate(null);
+    }
+  );
+}
+
+export async function fetchMyUserProfile(uid) {
+  const snap = await getDoc(doc(db, 'users', uid));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
+/**
+ * Create unique member profile in users/{uid} after mandatory bilingual onboarding.
+ */
+export async function createUserProfile(user, { name, section, otherSection = '' }) {
+  const now = Date.now();
+  const cleanName = String(name || '').trim().slice(0, 120);
+  const cleanOther = section === 'Others' ? String(otherSection || '').trim().slice(0, 120) : '';
+  const payload = {
+    uid: user.uid,
+    email: user.email,
+    name: cleanName,
+    displayName: String(user.displayName || '').trim().slice(0, 120),
+    photoURL: sanitizePhotoUrl(user.photoURL),
+    section,
+    otherSection: cleanOther,
+    profileCompleted: true,
+    visitCount: 1,
+    firstLoginAt: now,
+    lastLoginAt: now,
+    kicked: false
+  };
+  await setDoc(doc(db, 'users', user.uid), payload);
+  try {
+    sessionStorage.setItem(`wc_visit_logged_${user.uid}`, '1');
+  } catch {}
+  return payload;
+}
+
+/**
+ * Update existing member's visitCount (+1 once per browser session) & lastLoginAt (no duplicates!).
+ */
+export async function recordReturningVisit(user, existingProfile) {
+  if (!existingProfile || existingProfile.kicked) return;
+  const sessionKey = `wc_visit_logged_${user.uid}`;
+  let alreadyLogged = false;
+  try {
+    alreadyLogged = sessionStorage.getItem(sessionKey) === '1';
+  } catch {}
+  if (alreadyLogged) return;
+
+  const nextVisits = Math.min(1000000, (Number(existingProfile.visitCount) || 1) + 1);
+  await updateDoc(doc(db, 'users', user.uid), {
+    displayName: String(user.displayName || existingProfile.displayName || '').trim().slice(0, 120),
+    photoURL: sanitizePhotoUrl(user.photoURL || existingProfile.photoURL),
+    visitCount: nextVisits,
+    lastLoginAt: Date.now()
+  });
+  try {
+    sessionStorage.setItem(sessionKey, '1');
+  } catch {}
+}
+
+/**
+ * Log every PDF download to pdfDownloads/{logId} for Admin auditing.
+ */
+export async function logPdfDownloadToCloud({ user, profile, song, includeChords, keyLabel }) {
+  if (!user || !song) return;
+  const now = Date.now();
+  const safeUidPart = String(user.uid || 'u').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+  const randPart = Math.random().toString(36).slice(2, 7);
+  const logId = `${now}_${safeUidPart}_${randPart}`.slice(0, 128);
+
+  const userName = String(profile?.name || user.displayName || user.email || 'Member').trim().slice(0, 120);
+  const sectionText = profile
+    ? formatSectionLabel(profile.section, profile.otherSection).slice(0, 140)
+    : '未填写';
+
+  await setDoc(doc(db, 'pdfDownloads', logId), {
+    uid: user.uid,
+    email: user.email,
+    userName,
+    section: sectionText,
+    songId: String(song.id || 'unknown').slice(0, 128),
+    songTitle: String(song.title || '未命名').slice(0, 120),
+    mode: includeChords ? 'with-key' : 'lyrics-only',
+    keyLabel: String(keyLabel || (includeChords ? '原调' : '纯歌词')).slice(0, 60),
+    downloadedAt: now
+  });
+}
+
+export function subscribeAllUsers(onUpdate) {
+  return onSnapshot(
+    collection(db, 'users'),
+    (snap) => {
+      const list = [];
+      snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0));
+      onUpdate(list);
+    },
+    (err) => console.warn('users listener:', err)
+  );
+}
+
+export function subscribeAllPdfDownloads(onUpdate) {
+  return onSnapshot(
+    collection(db, 'pdfDownloads'),
+    (snap) => {
+      const list = [];
+      snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.downloadedAt || 0) - (a.downloadedAt || 0));
+      onUpdate(list);
+    },
+    (err) => console.warn('pdfDownloads listener:', err)
+  );
+}
+
+export async function adminKickUser(uid) {
+  const now = Date.now();
+  await updateDoc(doc(db, 'users', uid), {
+    kicked: true,
+    kickedAt: now,
+    kickedBy: ADMIN_EMAIL
+  });
+  // Also strip any editor privileges
+  try {
+    await deleteDoc(doc(db, 'approvedEditors', uid));
+  } catch {}
+  try {
+    const reqRef = doc(db, 'editRequests', uid);
+    const reqSnap = await getDoc(reqRef);
+    if (reqSnap.exists()) {
+      await updateDoc(reqRef, { status: 'rejected', reviewedAt: now, reviewedBy: ADMIN_EMAIL });
+    }
+  } catch {}
+}
+
+export async function adminRestoreUser(uid) {
+  await updateDoc(doc(db, 'users', uid), {
+    kicked: false,
+    kickedAt: Date.now(),
+    kickedBy: ADMIN_EMAIL
+  });
+}
+
+export async function adminDeleteUserRecord(uid) {
+  await deleteDoc(doc(db, 'users', uid));
+}
+
