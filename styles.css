@@ -2366,3 +2366,779 @@ body.stage-focus .joint-mode-banner {
     padding: 8px 12px;
   }
 }
+
+/* =========================================================================
+   v28 UPGRADES: 3D Login Welcome Zoom-Through, Role Picker, Bass Root Mode,
+   Lyrics-Only Mode, Visual BPM Metronome, Chord Diagrams & Offline Badge
+   ========================================================================= */
+
+/* --- 1. Luxury Monochrome 3D Zoom-Through Login Welcome Animation --- */
+.login-welcome-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  background: radial-gradient(circle at 50% 44%, #11151e 0%, #05070b 55%, #000000 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1150px;
+  perspective-origin: 50% 45%;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  opacity: 1;
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.login-welcome-overlay[hidden] {
+  display: none !important;
+}
+
+.login-welcome-ambient {
+  position: absolute;
+  width: min(560px, 110vw);
+  height: min(560px, 110vw);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.09) 0%, rgba(249, 115, 22, 0.08) 32%, transparent 68%);
+  filter: blur(22px);
+  opacity: 0;
+  transform: scale(0.72);
+  animation: lwAmbientPulse 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.login-welcome-scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  padding: 24px;
+  text-align: center;
+}
+
+.welcome-3d-emblem {
+  position: relative;
+  width: min(210px, 50vw);
+  height: min(210px, 50vw);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  animation: lwEmblemEntrance 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.emblem-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.emblem-ring-back {
+  width: 118%;
+  height: 118%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 42px rgba(255, 255, 255, 0.07);
+  transform: translateZ(-70px);
+}
+
+.emblem-plate-mid {
+  position: absolute;
+  width: 102%;
+  height: 102%;
+  border-radius: 34px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.09), rgba(15, 20, 30, 0.85) 48%, rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.85),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22);
+  transform: translateZ(-26px);
+}
+
+.emblem-logo-frame {
+  position: relative;
+  width: 86%;
+  height: 86%;
+  border-radius: 26px;
+  overflow: hidden;
+  transform: translateZ(20px);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.16);
+  background: #000000;
+}
+
+.welcome-3d-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: contrast(1.06) brightness(1.03);
+}
+
+.emblem-sheen {
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.28) 48%,
+    rgba(255, 255, 255, 0.06) 54%,
+    transparent 65%
+  );
+  transform: translateX(-110%);
+  animation: lwSheenSweep 1.15s 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.emblem-ring-front {
+  width: 132%;
+  height: 132%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 24px rgba(255, 255, 255, 0.05);
+  transform: translateZ(62px);
+}
+
+.welcome-text-block {
+  margin-top: 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateZ(10px);
+  will-change: transform, opacity;
+  transition: opacity 0.38s ease-out, transform 0.42s ease-out;
+}
+
+.welcome-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.65);
+  opacity: 0;
+  transform: translateY(10px);
+  animation: lwTextRise 0.72s 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.welcome-title {
+  margin-top: 8px;
+  font-size: clamp(22px, 5.2vw, 32px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  opacity: 0;
+  transform: translateY(12px);
+  animation: lwTextRise 0.8s 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.welcome-hairline {
+  width: 0;
+  height: 1px;
+  margin: 14px 0 12px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: lwHairline 0.75s 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.welcome-member {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(248, 250, 252, 0.9);
+  opacity: 0;
+  transform: translateY(8px);
+  animation: lwTextRise 0.7s 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.welcome-sub {
+  margin-top: 5px;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: rgba(148, 163, 184, 0.78);
+  opacity: 0;
+  transform: translateY(8px);
+  animation: lwTextRise 0.7s 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Phase 2: Camera zooms straight THROUGH the 3D logo into the live website! */
+.login-welcome-overlay.zoom-through .welcome-text-block {
+  opacity: 0;
+  transform: translateY(14px) translateZ(-40px);
+}
+
+.login-welcome-overlay.zoom-through .welcome-3d-emblem {
+  animation: lwZoomThrough 0.92s cubic-bezier(0.6, 0.02, 0.22, 1) forwards;
+}
+
+.login-welcome-overlay.zoom-through .emblem-ring-front {
+  animation: lwRingFlyPast 0.78s cubic-bezier(0.55, 0.04, 0.2, 1) forwards;
+}
+
+.login-welcome-overlay.zoom-through .emblem-ring-back {
+  animation: lwBackRingZoom 0.92s cubic-bezier(0.6, 0.02, 0.22, 1) forwards;
+}
+
+.login-welcome-overlay.zoom-through {
+  animation: lwOverlayDissolve 0.92s cubic-bezier(0.5, 0.05, 0.25, 1) forwards;
+  pointer-events: none;
+}
+
+/* App Shell subtle emergence right as camera penetrates the logo */
+.app-shell.app-entering {
+  transform: scale(0.96);
+  filter: blur(5px);
+  opacity: 0.65;
+  transition: transform 0.72s cubic-bezier(0.16, 1, 0.3, 1), filter 0.72s ease-out, opacity 0.65s ease-out;
+}
+
+.app-shell.app-entered {
+  transform: scale(1);
+  filter: blur(0);
+  opacity: 1;
+  transition: transform 0.72s cubic-bezier(0.16, 1, 0.3, 1), filter 0.72s ease-out, opacity 0.65s ease-out;
+}
+
+@keyframes lwAmbientPulse {
+  0% { opacity: 0; transform: scale(0.68); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes lwEmblemEntrance {
+  0% {
+    opacity: 0;
+    transform: translateZ(-260px) scale(0.74) rotateX(18deg) rotateY(-18deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translateZ(12px) scale(1.02) rotateX(-3deg) rotateY(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateZ(0) scale(1) rotateX(0deg) rotateY(0deg);
+  }
+}
+
+@keyframes lwSheenSweep {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(130%); }
+}
+
+@keyframes lwTextRise {
+  0% { opacity: 0; transform: translateY(12px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes lwHairline {
+  0% { width: 0; opacity: 0; }
+  100% { width: 150px; opacity: 1; }
+}
+
+@keyframes lwZoomThrough {
+  0% {
+    opacity: 1;
+    transform: translateZ(0) scale(1) rotateX(0deg) rotateY(0deg);
+    filter: blur(0px) brightness(1);
+  }
+  42% {
+    opacity: 0.96;
+    transform: translateZ(340px) scale(1.9) rotateX(2deg) rotateY(0deg);
+    filter: blur(0.5px) brightness(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: translateZ(980px) scale(6.8);
+    filter: blur(10px) brightness(1.45);
+  }
+}
+
+@keyframes lwRingFlyPast {
+  0% { transform: translateZ(62px) scale(1); opacity: 0.95; }
+  100% { transform: translateZ(720px) scale(4.8); opacity: 0; }
+}
+
+@keyframes lwBackRingZoom {
+  0% { transform: translateZ(-70px) scale(1); opacity: 0.7; }
+  100% { transform: translateZ(420px) scale(3.4); opacity: 0; }
+}
+
+@keyframes lwOverlayDissolve {
+  0% { opacity: 1; }
+  45% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-welcome-overlay.zoom-through .welcome-3d-emblem {
+    animation: none;
+  }
+  .login-welcome-overlay.zoom-through {
+    opacity: 0;
+  }
+  .app-shell.app-entering {
+    transform: none;
+    filter: none;
+  }
+}
+
+/* --- 2. Normal Sunday Bar with Roster + QR Buttons --- */
+.normal-calendar-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.normal-bar-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.roster-mini-btn {
+  padding: 6px 8px !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  border-color: rgba(250, 204, 21, 0.45) !important;
+  color: var(--chord-color) !important;
+  text-align: center;
+}
+
+/* --- 3. Serving Role Pill, Lyrics-Only Toggle & Offline Status Badge --- */
+.btn-role-pill {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.btn-role-pill.role-active {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: var(--chord-color);
+  color: var(--chord-color);
+}
+
+.offline-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.12);
+  color: #34d399;
+  white-space: nowrap;
+}
+
+body.day-mode .offline-badge.online {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.offline-badge.offline {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.18);
+  color: #fbbf24;
+}
+
+body.day-mode .offline-badge.offline {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+/* --- 4. Enhanced 4-Beat Visual Metronome Cluster --- */
+.metronome-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.metronome-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.metronome-strip[hidden] {
+  display: none !important;
+}
+
+.metro-leds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 2px;
+}
+
+.metro-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.3);
+  transition: transform 0.06s, background 0.06s, box-shadow 0.06s;
+}
+
+.metro-led.lit {
+  background: var(--accent);
+  transform: scale(1.35);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.metro-led.lit-accent {
+  background: var(--chord-color);
+  transform: scale(1.55);
+  box-shadow: 0 0 11px var(--chord-color);
+}
+
+.metro-mini-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.metro-mini-btn.sound-on {
+  border-color: var(--success);
+  color: var(--success);
+  background: rgba(52, 211, 153, 0.14);
+}
+
+/* --- 5. Role Mode Active Banner, Normal Roster & Song Cue/YouTube Bar --- */
+.role-mode-bar {
+  max-width: 920px;
+  margin: 0 auto 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.role-mode-bar.bass-active {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.role-mode-bar[hidden] {
+  display: none !important;
+}
+
+.role-mode-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.normal-roster-card {
+  max-width: 920px;
+  margin: 0 auto 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.normal-roster-card[hidden] {
+  display: none !important;
+}
+
+.normal-roster-card summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.roster-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.roster-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.song-cue-bar {
+  max-width: 920px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, 0.1);
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+body.day-mode .song-cue-bar {
+  background: #fefce8;
+  border-color: #eab308;
+  color: #713f12;
+}
+
+.song-cue-bar[hidden] {
+  display: none !important;
+}
+
+.song-cue-content {
+  flex: 1;
+  min-width: 180px;
+}
+
+.song-cue-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.yt-ref-pill {
+  text-decoration: none;
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.5) !important;
+  color: #fca5a5 !important;
+  font-weight: 700;
+}
+
+body.day-mode .yt-ref-pill {
+  background: #fef2f2 !important;
+  border-color: #f87171 !important;
+  color: #b91c1c !important;
+}
+
+/* --- 6. On-Screen Lyrics-Only Mode & Bass Root Mode + Clickable Chords --- */
+body.stage-lyrics-only .chord-tok {
+  display: none !important;
+}
+
+body.stage-lyrics-only .sheet-line {
+  margin-bottom: 10px;
+}
+
+body.stage-lyrics-only .lyric-tok {
+  font-size: calc(var(--sheet-font-size, 20px) * 1.15);
+  line-height: 1.55;
+  font-weight: 600;
+}
+
+.chord-tok.chord-clickable {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 2px;
+  transition: background 0.12s, transform 0.08s;
+}
+
+.chord-tok.chord-clickable:hover {
+  background: rgba(250, 204, 21, 0.18);
+  text-decoration: underline dotted;
+}
+
+.chord-tok.bass-root-tok {
+  letter-spacing: 0.03em;
+  font-weight: 900;
+}
+
+.chord-tok.bass-slash-changed {
+  color: #fbbf24;
+  text-shadow: 0 0 10px rgba(251, 191, 36, 0.25);
+}
+
+body.day-mode .chord-tok.bass-slash-changed {
+  color: #b45309;
+  text-shadow: none;
+}
+
+/* --- 7. Serving Role Picker Cards & Sunday Roster Form --- */
+.role-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .role-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.role-card-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 12px;
+  border-radius: 12px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+  transition: border-color 0.15s, background 0.15s, transform 0.08s;
+}
+
+.role-card-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.role-card-btn.selected {
+  border-color: var(--chord-color);
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.role-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+
+.role-card-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.role-card-member {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent);
+}
+
+.role-card-hint {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.sunday-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+}
+
+.roster-row-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 112px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.roster-row-input {
+  flex: 1;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 14px;
+  outline: none;
+}
+
+.roster-row-input:focus {
+  border-color: var(--accent);
+}
+
+.share-roles-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+/* --- 8. Clickable Chord Diagram Popover --- */
+.chord-diagram-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.diagram-card {
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.diagram-card.primary-instrument {
+  border-color: var(--chord-color);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.2);
+}
+
+.diagram-card-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.chord-svg-piano,
+.chord-svg-guitar {
+  max-width: 100%;
+  height: auto;
+  color: var(--text-primary);
+}
