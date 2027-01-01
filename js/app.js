@@ -1,5 +1,5 @@
 import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=21';
-import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=26';
+import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=27';
 import {
   KEY_BUTTONS,
   getKeyIndex,
