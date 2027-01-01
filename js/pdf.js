@@ -1,11 +1,11 @@
-// Pure-JS Single-Page A4 PDF Generator for Chinese Worship Chord Sheets
-// Big, bold, centered full-page layout — auto-scales UP and DOWN to fill ONE crisp A4 page.
+// Pure-JS Single-Page & Multi-Page Setlist Bundle A4 PDF Generator
+// Big, bold, left-aligned full-page layout with KAOG 加影神召会 bottom watermark.
+// Supports iOS Safari native Share Sheet (Save to Files / WhatsApp / AirDrop / Print) + direct download.
 
 import { parseChordProForRender } from './parser.js';
 
 const A4_WIDTH_PT = 595.28;
 const A4_HEIGHT_PT = 841.89;
-// 200 DPI A4 canvas for crisp CJK rendering
 const PAGE_W = 1654;
 const PAGE_H = 2339;
 const MARGIN_X = 76;
@@ -41,9 +41,6 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-/**
- * Filter parsed ChordPro items for With-Chords or Lyrics-Only mode.
- */
 function prepareItems(parsed, includeChords) {
   if (includeChords) {
     const out = [];
@@ -55,7 +52,6 @@ function prepareItems(parsed, includeChords) {
     return out;
   }
 
-  // Lyrics-only mode: keep only lyric lines and sections that actually have lyrics
   const filtered = [];
   let pendingSection = null;
 
@@ -92,12 +88,8 @@ function prepareItems(parsed, includeChords) {
   return filtered;
 }
 
-/**
- * Wrap plain text cleanly into balanced lines fitting within maxWidth.
- */
 function wrapPlainText(ctx, text, maxWidth) {
   if (ctx.measureText(text).width <= maxWidth) return [text];
-  // Try splitting cleanly at Chinese/English punctuation first if it produces balanced halves
   const rows = [];
   let line = '';
   for (const ch of text) {
@@ -113,10 +105,6 @@ function wrapPlainText(ctx, text, maxWidth) {
   return rows;
 }
 
-/**
- * Build measurable layout blocks for a given scale & column width.
- * Tracks whether any line had to wrap (so auto-fit prefers crisp unwrapped lines when large enough).
- */
 function buildLayoutBlocks(ctx, items, includeChords, scale, colWidth) {
   const chordFontSize = Math.max(11, Math.round(28 * scale));
   const lyricFontSize = Math.max(12, Math.round((includeChords ? 34 : 40) * scale));
@@ -226,20 +214,13 @@ function totalBlocksHeight(blocks) {
   return h;
 }
 
-/**
- * Distribute extra vertical breathing room cleanly when blocks don't quite reach 92% of page height,
- * so the lyrics fill the whole A4 page gracefully while staying centered.
- */
 function expandVerticalSpacing(blocks, availH) {
   const used = totalBlocksHeight(blocks);
   if (used >= availH * 0.90 || blocks.length <= 2) return blocks;
-
-  // Target ~92% of available height with gentle cap so lines never look overly disconnected
   const targetH = Math.min(availH * 0.92, used * 1.38);
   const extraTotal = Math.max(0, targetH - used);
   const expandable = blocks.filter((b) => b.type === 'lyric-row' || b.type === 'chord-row' || b.type === 'blank');
   if (expandable.length === 0) return blocks;
-
   const extraPerBlock = extraTotal / expandable.length;
   for (const b of expandable) {
     b.height += extraPerBlock;
@@ -247,17 +228,10 @@ function expandVerticalSpacing(blocks, availH) {
   return blocks;
 }
 
-/**
- * Split blocks into 2 optimally balanced columns (minimizing max(col1H, col2H))
- * without leaving a section header orphaned at the bottom of column 1.
- */
 function splitIntoTwoColumns(blocks) {
   if (blocks.length <= 1) {
-    const h = totalBlocksHeight(blocks);
-    return { col1: blocks, col2: [], maxHeight: h };
+    return { col1: blocks, col2: [], maxHeight: totalBlocksHeight(blocks) };
   }
-
-  // Prefix sums of block heights
   const prefix = [0];
   for (let i = 0; i < blocks.length; i++) {
     prefix.push(prefix[i] + blocks[i].height);
@@ -268,7 +242,6 @@ function splitIntoTwoColumns(blocks) {
   let bestMaxH = Infinity;
 
   for (let i = 1; i < blocks.length; i++) {
-    // Avoid leaving a section header alone at the bottom of column 1
     if (blocks[i - 1].type === 'section') continue;
     const h1 = prefix[i];
     let col2Start = i;
@@ -289,9 +262,6 @@ function splitIntoTwoColumns(blocks) {
   return { col1, col2, maxHeight: Math.max(totalBlocksHeight(col1), totalBlocksHeight(col2)) };
 }
 
-/**
- * Draw blocks LEFT-ALIGNED within [colStartX, colStartX + colWidth].
- */
 function drawLeftAlignedBlocks(ctx, blocks, colStartX, startY) {
   let y = startY;
   ctx.textBaseline = 'top';
@@ -351,7 +321,19 @@ function drawLeftAlignedBlocks(ctx, blocks, colStartX, startY) {
   }
 }
 
-function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, capo, transposeSteps, displayShift, includeChords }) {
+function renderSongToSinglePageCanvas({
+  song,
+  origKey,
+  soundingKey,
+  playedKey,
+  capo,
+  transposeSteps,
+  displayShift,
+  includeChords,
+  pageNumber = 1,
+  totalPages = 1,
+  orderPrefix = ''
+}) {
   const parsed = parseChordProForRender(song.content, displayShift, playedKey);
   const items = prepareItems(parsed, includeChords);
 
@@ -366,7 +348,7 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   ctx.fillText(churchLabel, MARGIN_X, y);
   y += 38;
 
-  // Compute Right-Side Badge first so Title NEVER overlaps it!
+  // Right-Side Badge first so Title NEVER overlaps it
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
   const badgeText = includeChords
     ? (capo > 0
@@ -382,8 +364,8 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   const badgeX = PAGE_W - MARGIN_X - badgeW;
   const badgeY = y + 4;
 
-  // Auto-fit Title font size so long titles NEVER collide with the right-side badge
-  const rawTitleText = song.title || '未命名歌曲';
+  // Auto-fit Title font size
+  const rawTitleText = `${orderPrefix}${song.title || '未命名歌曲'}`;
   const maxTitleW = Math.max(420, badgeX - MARGIN_X - 28);
   let titleFontSize = 56;
   ctx.font = `800 ${titleFontSize}px ${FONT_LYRIC}`;
@@ -416,7 +398,6 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
 
   y += 70;
 
-  // Left-Aligned Metadata Subtitle
   const metaText = includeChords
     ? [song.artist, `原调 ${origKey}`, song.tempo].filter(Boolean).join(' · ')
     : [song.artist].filter(Boolean).join(' · ');
@@ -428,7 +409,6 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     y += 40;
   }
 
-  // Divider
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -437,7 +417,7 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   ctx.stroke();
   y += 26;
 
-  // --- Full-Page Auto-Fit Body Layout (Left-Aligned, Big & Bold, Single Page) ---
+  // --- Full-Page Auto-Fit Body Layout ---
   const footerTop = PAGE_H - MARGIN_BOTTOM - 16;
   const availH = footerTop - y;
 
@@ -445,7 +425,6 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
   let chosenBlocks = null;
   let chosenTwoCol = null;
 
-  // Pass 1: Prefer the LARGEST single-column scale (2.20 -> 0.72) with ZERO line wrapping
   for (let scale = 2.20; scale >= 0.72; scale -= 0.02) {
     const res = buildLayoutBlocks(ctx, items, includeChords, scale, CONTENT_W);
     if (res.wrappedCount === 0 && totalBlocksHeight(res.blocks) <= availH) {
@@ -455,7 +434,6 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     }
   }
 
-  // Pass 2: Allow clean wrapping if lines are very long (1.60 -> 0.68)
   if (!chosenBlocks) {
     for (let scale = 1.60; scale >= 0.68; scale -= 0.02) {
       const res = buildLayoutBlocks(ctx, items, includeChords, scale, CONTENT_W);
@@ -467,7 +445,6 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     }
   }
 
-  // Pass 3: For extraordinarily long songs, switch to optimally balanced 2-column single-page A4
   if (!chosenBlocks) {
     const colW = Math.floor((CONTENT_W - COL_GAP) / 2);
     for (let scale = 1.00; scale >= 0.24; scale -= 0.02) {
@@ -486,7 +463,6 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
     }
   }
 
-  // Strictly clip body area above footer watermark so body text can NEVER overlap KAOG 加影神召会
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, y - 4, PAGE_W, availH + 6);
@@ -526,7 +502,7 @@ function renderSongToSinglePageCanvas({ song, origKey, soundingKey, playedKey, c
 
   ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
   ctx.font = `500 20px ${FONT_LYRIC}`;
-  const pageStr = '第 1 / 1 页';
+  const pageStr = `第 ${pageNumber} / ${totalPages} 页`;
   const pageStrW = ctx.measureText(pageStr).width;
   ctx.fillText(pageStr, PAGE_W - MARGIN_X - pageStrW, footerY + 4);
 
@@ -544,9 +520,9 @@ function dataUrlToUint8Array(dataUrl) {
 }
 
 /**
- * Package a single JPEG A4 page into a standard PDF 1.4 binary.
+ * Package 1 or more JPEG A4 pages into a standard PDF 1.4 binary.
  */
-function buildSinglePagePdf(jpegBytes, imgWidth, imgHeight) {
+function buildMultiPagePdf(jpegPages, imgWidth, imgHeight) {
   const encoder = new TextEncoder();
   const chunks = [];
   let offset = 0;
@@ -573,40 +549,53 @@ function buildSinglePagePdf(jpegBytes, imgWidth, imgHeight) {
   pushStr('%PDF-1.4\n');
   pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
 
+  const pageCount = jpegPages.length;
+  const pageObjIds = [];
+  for (let i = 0; i < pageCount; i++) {
+    pageObjIds.push(3 + i * 3);
+  }
+
   startObj(1);
   pushStr('<< /Type /Catalog /Pages 2 0 R >>');
   endObj();
 
   startObj(2);
-  pushStr('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  pushStr(`<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageCount} >>`);
   endObj();
 
   const wPt = A4_WIDTH_PT.toFixed(2);
   const hPt = A4_HEIGHT_PT.toFixed(2);
 
-  startObj(3);
-  pushStr(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wPt} ${hPt}] ` +
-    `/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`
-  );
-  endObj();
+  for (let i = 0; i < pageCount; i++) {
+    const pageObjId = 3 + i * 3;
+    const imageObjId = 4 + i * 3;
+    const contentObjId = 5 + i * 3;
+    const jpegBytes = jpegPages[i];
 
-  startObj(4);
-  pushStr(
-    `<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} ` +
-    `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
-  );
-  pushBytes(jpegBytes);
-  pushStr('\nendstream');
-  endObj();
+    startObj(pageObjId);
+    pushStr(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wPt} ${hPt}] ` +
+      `/Resources << /XObject << /Im0 ${imageObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>`
+    );
+    endObj();
 
-  const drawCmd = `q\n${wPt} 0 0 ${hPt} 0 0 cm\n/Im0 Do\nQ\n`;
-  const drawBytes = encoder.encode(drawCmd);
-  startObj(5);
-  pushStr(`<< /Length ${drawBytes.length} >>\nstream\n`);
-  pushBytes(drawBytes);
-  pushStr('endstream');
-  endObj();
+    startObj(imageObjId);
+    pushStr(
+      `<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+    );
+    pushBytes(jpegBytes);
+    pushStr('\nendstream');
+    endObj();
+
+    const drawCmd = `q\n${wPt} 0 0 ${hPt} 0 0 cm\n/Im0 Do\nQ\n`;
+    const drawBytes = encoder.encode(drawCmd);
+    startObj(contentObjId);
+    pushStr(`<< /Length ${drawBytes.length} >>\nstream\n`);
+    pushBytes(drawBytes);
+    pushStr('endstream');
+    endObj();
+  }
 
   const xrefStart = offset;
   const totalObjects = xrefOffsets.length;
@@ -628,11 +617,65 @@ function buildSinglePagePdf(jpegBytes, imgWidth, imgHeight) {
   return result;
 }
 
+function isIosTouchDevice() {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 /**
- * Generate and download a guaranteed single-page A4 PDF (big, bold, centered full-page).
- * @param {boolean} includeChords - true for chords & key, false for lyrics only
+ * Deliver PDF cleanly:
+ * - On iPhone/iPad Safari & PWA standalone mode: uses native iOS Share Sheet (Save to Files / WhatsApp / AirDrop / Print)
+ *   when supported, with automatic fallback to blob download!
+ * - On Desktop & Android: triggers instant direct `.pdf` file download.
  */
-export function downloadSongAsPdf({ song, origKey, soundingKey, playedKey, capo, transposeSteps, displayShift, includeChords = true }) {
+async function deliverPdfBytes(pdfBytes, filename) {
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+
+  if (isIosTouchDevice() && typeof navigator.share === 'function' && typeof File === 'function') {
+    try {
+      const file = new File([blob], filename, { type: 'application/pdf' });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: filename
+        });
+        return { sharedViaIos: true };
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { cancelled: true };
+      }
+      // Fall through to standard anchor download
+    }
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return { sharedViaIos: false };
+}
+
+/**
+ * Generate and download a guaranteed single-page A4 PDF for ONE song.
+ */
+export async function downloadSongAsPdf({
+  song,
+  origKey,
+  soundingKey,
+  playedKey,
+  capo,
+  transposeSteps,
+  displayShift,
+  includeChords = true
+}) {
   const canvas = renderSongToSinglePageCanvas({
     song,
     origKey,
@@ -641,13 +684,13 @@ export function downloadSongAsPdf({ song, origKey, soundingKey, playedKey, capo,
     capo,
     transposeSteps,
     displayShift,
-    includeChords
+    includeChords,
+    pageNumber: 1,
+    totalPages: 1
   });
 
   const jpegBytes = dataUrlToUint8Array(canvas.toDataURL('image/jpeg', 0.92));
-  const pdfBytes = buildSinglePagePdf(jpegBytes, PAGE_W, PAGE_H);
-  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
+  const pdfBytes = buildMultiPagePdf([jpegBytes], PAGE_W, PAGE_H);
 
   const safeTitle = (song.title || 'song').replace(/[\\/:*?"<>|]/g, '_');
   const suffix = includeChords
@@ -655,13 +698,35 @@ export function downloadSongAsPdf({ song, origKey, soundingKey, playedKey, capo,
     : '纯歌词';
   const filename = `${safeTitle}-${suffix}.pdf`;
 
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const delivery = await deliverPdfBytes(pdfBytes, filename);
+  return { filename, pageCount: 1, byteLength: pdfBytes.length, ...delivery };
+}
 
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  return { filename, pageCount: 1, byteLength: pdfBytes.length };
+/**
+ * Bundle an entire Sunday Setlist into ONE multi-page A4 PDF (1 song per full A4 page,
+ * each with KAOG 加影神召会 bottom watermark + page X / N).
+ */
+export async function downloadSetlistBundleAsPdf(songConfigs, includeChords = true) {
+  if (!Array.isArray(songConfigs) || songConfigs.length === 0) {
+    throw new Error('本周歌单为空');
+  }
+  const totalPages = songConfigs.length;
+  const jpegPages = songConfigs.map((cfg, idx) => {
+    const canvas = renderSongToSinglePageCanvas({
+      ...cfg,
+      includeChords,
+      pageNumber: idx + 1,
+      totalPages,
+      orderPrefix: `${idx + 1}. `
+    });
+    return dataUrlToUint8Array(canvas.toDataURL('image/jpeg', 0.90));
+  });
+
+  const pdfBytes = buildMultiPagePdf(jpegPages, PAGE_W, PAGE_H);
+  const now = new Date();
+  const dateTag = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+  const filename = `KAOG本周歌单-${dateTag}-${includeChords ? '含和弦' : '纯歌词'}.pdf`;
+
+  const delivery = await deliverPdfBytes(pdfBytes, filename);
+  return { filename, pageCount: totalPages, byteLength: pdfBytes.length, ...delivery };
 }
