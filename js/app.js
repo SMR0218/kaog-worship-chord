@@ -1,4 +1,5 @@
 import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=21';
+import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=24';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -61,7 +62,7 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js?v=21';
+} from './firebase.js?v=24';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
@@ -136,6 +137,8 @@ const state = {
 
   songs: [],
   trashedSongs: [],
+  sidebarLibraryLimit: 120,
+  lastFilteredLibraryCount: 0,
   legacySetlist: [],
   legacySetlistKeys: {},
   legacySetlistSortMode: 'custom',
@@ -520,6 +523,51 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizeZhTitleDedupeKey(title) {
+  return String(title || '')
+    .replace(/[\(（\[【][^\)）\]】]*[\)）\]】]/g, '')
+    .replace(/[祢禰]/g, '你')
+    .replace(/[^\u4e00-\u9fff]/g, '');
+}
+
+/**
+ * Hybrid Catalog Merge:
+ * Combines built-in Chinese worship catalog (DEFAULT_SONGS + CHINESE_WORSHIP_CATALOG)
+ * with live Cloud Firestore overrides/custom songs, while honoring cloud soft-deletes (Trash).
+ * Zero extra Firestore reads, instant offline availability, 100% editable & trash-recoverable!
+ */
+function mergeCatalogWithCloudSongs(cloudActive = [], cloudTrashed = []) {
+  const trashedIds = new Set((cloudTrashed || []).map((s) => s.id));
+  const byId = new Map();
+  const cnKeyToId = new Map();
+
+  for (const s of [...DEFAULT_SONGS, ...CHINESE_WORSHIP_CATALOG]) {
+    if (trashedIds.has(s.id)) continue;
+    const item = { ...s, section: s.section || 'Chinese' };
+    byId.set(item.id, item);
+    if (item.section === 'Chinese') {
+      const k = normalizeZhTitleDedupeKey(item.title);
+      if (k && !cnKeyToId.has(k)) cnKeyToId.set(k, item.id);
+    }
+  }
+
+  for (const s of cloudActive || []) {
+    if (trashedIds.has(s.id)) continue;
+    const sec = s.section || 'Chinese';
+    // If cloud has a custom/edited Chinese song matching a built-in title under a different ID, replace built-in to avoid duplicates
+    if (sec === 'Chinese' && !byId.has(s.id)) {
+      const k = normalizeZhTitleDedupeKey(s.title);
+      const existingBuiltInId = k ? cnKeyToId.get(k) : null;
+      if (existingBuiltInId && existingBuiltInId.startsWith('cn-')) {
+        byId.delete(existingBuiltInId);
+      }
+    }
+    byId.set(s.id, { ...s, section: sec });
+  }
+
+  return [...byId.values()];
 }
 
 function getShortDeptTag(section) {
@@ -1481,7 +1529,7 @@ async function startAuthenticatedAppSession(user) {
   showOnlyGate('app');
 
   if (state.songs.length === 0) {
-    state.songs = cloneData(DEFAULT_SONGS);
+    state.songs = mergeCatalogWithCloudSongs([], []);
     state.legacySetlist = state.activeSection === 'Chinese' ? [...DEFAULT_SETLIST_IDS] : [];
     ensureCurrentSongSelected();
   }
@@ -1519,7 +1567,7 @@ async function startAuthenticatedAppSession(user) {
   unsubscribers.push(
     subscribeSongs(
       ({ active, trashed }) => {
-        state.songs = active.length > 0 ? active : cloneData(DEFAULT_SONGS);
+        state.songs = mergeCatalogWithCloudSongs(active, trashed);
         state.trashedSongs = trashed;
         ensureCurrentSongSelected();
         renderAll();
@@ -1950,6 +1998,7 @@ function renderSidebar() {
     );
 
     if (filtered.length === 0) {
+      state.lastFilteredLibraryCount = 0;
       el.sidebarList.innerHTML = `
         <div style="padding: 24px 12px; text-align: center; color: var(--text-secondary); font-size: 13px;">
           ${tr('emptySearch')}
@@ -1957,15 +2006,33 @@ function renderSidebar() {
       return;
     }
 
-    filtered.forEach((song) => {
-      const item = createSongListItem(song, {
+    state.lastFilteredLibraryCount = filtered.length;
+    const limitCount = Math.min(filtered.length, state.sidebarLibraryLimit);
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < limitCount; i++) {
+      const song = filtered[i];
+      frag.appendChild(createSongListItem(song, {
         isSetlistMode: false,
         isJoint,
         sortMode: 'custom',
         inSetlist: setlistSet.has(song.id)
+      }));
+    }
+    if (limitCount < filtered.length) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn btn-ghost btn-full';
+      moreBtn.style.marginTop = '6px';
+      moreBtn.textContent = state.ui.lang === 'en'
+        ? `Show More (${limitCount} / ${filtered.length})`
+        : `加载更多歌曲（已显示 ${limitCount} / ${filtered.length} 首）`;
+      moreBtn.addEventListener('click', () => {
+        state.sidebarLibraryLimit += 150;
+        renderSidebar();
       });
-      el.sidebarList.appendChild(item);
-    });
+      frag.appendChild(moreBtn);
+    }
+    el.sidebarList.appendChild(frag);
   }
 }
 
@@ -3563,6 +3630,7 @@ function bindEvents() {
 
   el.tabLibrary.addEventListener('click', () => {
     state.ui.activeTab = 'library';
+    state.sidebarLibraryLimit = 120;
     saveUiPrefs();
     applyUiPreferences();
     renderSidebar();
@@ -3570,7 +3638,19 @@ function bindEvents() {
 
   el.songSearch.addEventListener('input', (e) => {
     state.ui.searchQuery = e.target.value;
+    state.sidebarLibraryLimit = 120;
     renderSidebar();
+  });
+
+  // Auto-load next batch seamlessly when scrolling near bottom of large library
+  el.sidebarList.addEventListener('scroll', () => {
+    if (state.ui.activeTab !== 'library') return;
+    if (state.sidebarLibraryLimit >= state.lastFilteredLibraryCount) return;
+    const nearBottom = el.sidebarList.scrollTop + el.sidebarList.clientHeight >= el.sidebarList.scrollHeight - 160;
+    if (nearBottom) {
+      state.sidebarLibraryLimit += 150;
+      renderSidebar();
+    }
   });
 
   // Setlist Sort Mode Toggle (Normal Mode only)
