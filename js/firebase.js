@@ -1,5 +1,4 @@
-// Firebase Auth (Google Sign-In) + Cloud Firestore + Gmail Approval Integration
-// Uses official Firebase Modular Web SDK v11 via gstatic CDN (zero build step, Safari ready).
+// Firebase Auth (Google Sign-In) + Cloud Firestore (with Offline Persistence) + Gmail Approval + Trash + Broadcast Keys
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import {
@@ -12,7 +11,10 @@ import {
   signOut
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 import {
+  initializeFirestore,
   getFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   collection,
   doc,
   getDoc,
@@ -20,13 +22,16 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
+  query,
+  orderBy,
+  limit,
   onSnapshot
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 export const ADMIN_EMAIL = 'sohminruii@gmail.com';
 export const PUBLIC_APP_URL = 'https://kaog-cn-worship.web.app/';
 
-// Use same-origin authDomain on Firebase Hosting for optimal iOS Safari PWA compatibility
 const isFirebaseHosting =
   typeof location !== 'undefined' &&
   (location.hostname === 'kaog-cn-worship.web.app' || location.hostname === 'kaog-cn-worship.firebaseapp.com');
@@ -43,7 +48,17 @@ const firebaseConfig = {
 
 export const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
-export const db = getFirestore(firebaseApp);
+
+// Enable Firestore persistent offline cache (survives hall Wi-Fi drops!), with Safari Private fallback
+let dbInstance;
+try {
+  dbInstance = initializeFirestore(firebaseApp, {
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  });
+} catch {
+  dbInstance = getFirestore(firebaseApp);
+}
+export const db = dbInstance;
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -57,10 +72,6 @@ export function isAdminUser(user) {
   );
 }
 
-/**
- * Trigger Google Sign-In. Uses popup first (works cleanly across desktop & mobile Safari),
- * with automatic fallback to redirect if popup is blocked (e.g., standalone iOS PWA).
- */
 export async function loginWithGoogle() {
   try {
     return await signInWithPopup(auth, googleProvider);
@@ -99,10 +110,11 @@ export function subscribeSongs(onUpdate, onError) {
   return onSnapshot(
     collection(db, 'songs'),
     (snap) => {
-      const list = [];
+      const active = [];
+      const trashed = [];
       snap.forEach((d) => {
         const data = d.data();
-        list.push({
+        const item = {
           id: d.id,
           title: data.title || '',
           artist: data.artist || '',
@@ -110,21 +122,32 @@ export function subscribeSongs(onUpdate, onError) {
           tempo: data.tempo || '',
           content: data.content || '',
           updatedAt: data.updatedAt || 0,
-          updatedBy: data.updatedBy || ''
-        });
+          updatedBy: data.updatedBy || '',
+          deleted: data.deleted === true,
+          deletedAt: data.deletedAt || 0,
+          deletedBy: data.deletedBy || ''
+        };
+        if (item.deleted) trashed.push(item);
+        else active.push(item);
       });
-      onUpdate(list);
+      trashed.sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+      onUpdate({ active, trashed });
     },
     onError
   );
 }
 
-export function subscribeSetlist(onUpdate, onError) {
+export function subscribeSetlistConfig(onUpdate, onError) {
   return onSnapshot(
     doc(db, 'config', 'setlist'),
     (snap) => {
-      if (snap.exists() && Array.isArray(snap.data().songIds)) {
-        onUpdate(snap.data().songIds);
+      if (snap.exists()) {
+        const d = snap.data();
+        onUpdate({
+          songIds: Array.isArray(d.songIds) ? d.songIds : [],
+          setlistKeys: d.setlistKeys && typeof d.setlistKeys === 'object' ? d.setlistKeys : {},
+          sortMode: d.sortMode === 'alpha' ? 'alpha' : 'custom'
+        });
       } else {
         onUpdate(null);
       }
@@ -181,7 +204,7 @@ export function subscribeAllApprovedEditors(onUpdate) {
 
 // --- Cloud CRUD (Strict schema compliance with firestore.rules) ---
 
-export async function saveSongToCloud(song, userEmail) {
+export async function saveSongToCloud(song, userLabel) {
   const payload = {
     title: String(song.title || '').trim().slice(0, 120),
     artist: String(song.artist || '').trim().slice(0, 120),
@@ -189,27 +212,63 @@ export async function saveSongToCloud(song, userEmail) {
     tempo: String(song.tempo || '').trim().slice(0, 50),
     content: String(song.content || '').trim().slice(0, 30000),
     updatedAt: Date.now(),
-    updatedBy: String(userEmail || 'editor').slice(0, 150)
+    updatedBy: String(userLabel || 'editor').slice(0, 150),
+    deleted: false
   };
   await setDoc(doc(db, 'songs', song.id), payload);
 }
 
-export async function deleteSongFromCloud(songId) {
+/**
+ * Soft-delete a song into Trash (recoverable by Admin!).
+ */
+export async function softDeleteSongInCloud(song, userLabel) {
+  const now = Date.now();
+  await updateDoc(doc(db, 'songs', song.id), {
+    deleted: true,
+    deletedAt: now,
+    deletedBy: String(userLabel || 'editor').slice(0, 150),
+    updatedAt: now,
+    updatedBy: String(userLabel || 'editor').slice(0, 150)
+  });
+}
+
+/**
+ * Admin-only: restore a soft-deleted song from Trash (removes deletedAt/deletedBy cleanly).
+ */
+export async function adminRestoreSongFromTrash(songId, userLabel) {
+  await updateDoc(doc(db, 'songs', songId), {
+    deleted: false,
+    deletedAt: deleteField(),
+    deletedBy: deleteField(),
+    updatedAt: Date.now(),
+    updatedBy: String(userLabel || ADMIN_EMAIL).slice(0, 150)
+  });
+}
+
+/**
+ * Admin-only: permanently delete a song from Firestore.
+ */
+export async function adminPermanentlyDeleteSong(songId) {
   await deleteDoc(doc(db, 'songs', songId));
 }
 
-export async function saveSetlistToCloud(songIds, userEmail) {
+export async function saveSetlistConfigToCloud({ songIds, setlistKeys = {}, sortMode = 'custom' }, userEmail) {
   const cleanIds = (songIds || []).filter((id) => typeof id === 'string' && id.length > 0).slice(0, 200);
+  const cleanKeys = {};
+  for (const [k, v] of Object.entries(setlistKeys || {})) {
+    if (typeof k === 'string' && k.length > 0 && k.length <= 128 && typeof v === 'string' && v.length > 0 && v.length <= 12) {
+      cleanKeys[k] = v;
+    }
+  }
   await setDoc(doc(db, 'config', 'setlist'), {
     songIds: cleanIds,
+    setlistKeys: cleanKeys,
+    sortMode: sortMode === 'alpha' ? 'alpha' : 'custom',
     updatedAt: Date.now(),
     updatedBy: String(userEmail || 'editor').slice(0, 150)
   });
 }
 
-/**
- * Seed initial built-in worship songs to Firestore if cloud library is empty (Admin only).
- */
 export async function seedCloudSongsIfEmpty(defaultSongs, defaultSetlistIds, userEmail) {
   const existing = await getDocs(collection(db, 'songs'));
   if (!existing.empty) return false;
@@ -217,7 +276,7 @@ export async function seedCloudSongsIfEmpty(defaultSongs, defaultSetlistIds, use
   for (const s of defaultSongs) {
     await saveSongToCloud(s, userEmail);
   }
-  await saveSetlistToCloud(defaultSetlistIds, userEmail);
+  await saveSetlistConfigToCloud({ songIds: defaultSetlistIds, setlistKeys: {}, sortMode: 'custom' }, userEmail);
   return true;
 }
 
@@ -241,10 +300,6 @@ export function buildApprovalUrls(uid) {
   };
 }
 
-/**
- * Submit (or re-submit after rejection) an edit permission request,
- * and dispatch an automatic approval email to sohminruii@gmail.com.
- */
 export async function submitEditPermissionRequest(user, reason = '', existingRequest = null) {
   const ref = doc(db, 'editRequests', user.uid);
   const cleanName = String(user.displayName || user.email || '').slice(0, 120);
@@ -272,16 +327,12 @@ export async function submitEditPermissionRequest(user, reason = '', existingReq
     });
   }
 
-  // Send notification email directly to Admin's Gmail with one-click Approve/Reject links
   const { approveUrl, rejectUrl, panelUrl } = buildApprovalUrls(user.uid);
   let emailSent = false;
   try {
     const res = await fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         _subject: `[KAOG中文部和弦谱] 编辑权限申请：${cleanName} (${user.email})`,
         _template: 'table',
@@ -302,6 +353,25 @@ export async function submitEditPermissionRequest(user, reason = '', existingReq
   return { emailSent, approveUrl, rejectUrl };
 }
 
+/**
+ * Admin helper: trigger a test notification email so Admin can activate FormSubmit & whitelist Gmail immediately.
+ */
+export async function sendAdminTestNotificationEmail() {
+  const { panelUrl } = buildApprovalUrls('test');
+  const res = await fetch(`https://formsubmit.co/ajax/${ADMIN_EMAIL}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      _subject: '[KAOG中文部和弦谱] 审批邮件通道测试（首次请点 Activate 激活）',
+      _template: 'table',
+      _captcha: 'false',
+      说明: '如果您是第一次收到此邮件，请点击邮件中的 Activate Form 激活按钮，并将发件人移出垃圾箱，今后所有同工申请都会直达收件箱。',
+      管理员审批后台链接: panelUrl
+    })
+  });
+  return res.ok;
+}
+
 export async function fetchEditRequestByUid(uid) {
   const snap = await getDoc(doc(db, 'editRequests', uid));
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
@@ -318,7 +388,6 @@ export async function adminApproveEditor(requestDoc) {
     approvedBy: ADMIN_EMAIL
   });
 
-  // Update editRequests/{uid} touching ONLY ['status', 'reviewedAt', 'reviewedBy']
   const reqRef = doc(db, 'editRequests', requestDoc.uid);
   const existing = await getDoc(reqRef);
   if (existing.exists()) {
@@ -341,12 +410,9 @@ export async function adminRejectRequest(uid) {
       reviewedBy: ADMIN_EMAIL
     });
   }
-  // Ensure revoked from approvedEditors if previously approved
   try {
     await deleteDoc(doc(db, 'approvedEditors', uid));
-  } catch {
-    // ignore if not present
-  }
+  } catch {}
 }
 
 export async function adminRevokeEditor(uid) {
@@ -362,13 +428,20 @@ export async function adminRevokeEditor(uid) {
   }
 }
 
-// --- Unique Member Profiles, Visit Counter, Kick Spam Accounts & PDF Download Audit Log ---
+// --- Unique Member Profiles, Visit Counter, Kick Spam Accounts & Bounded PDF Audit Log ---
 
-export function formatSectionLabel(section, otherSection = '') {
-  if (section === 'Chinese') return '中文部 (Chinese)';
-  if (section === 'English') return '英文部 (English)';
-  if (section === 'Tamil') return '淡米尔部 (Tamil)';
-  if (section === 'Others') return otherSection ? `其他: ${otherSection}` : '其他 (Others)';
+export function formatSectionLabel(section, otherSection = '', lang = 'zh') {
+  if (lang === 'en') {
+    if (section === 'Chinese') return 'Chinese';
+    if (section === 'English') return 'English';
+    if (section === 'Tamil') return 'Tamil';
+    if (section === 'Others') return otherSection ? `Others: ${otherSection}` : 'Others';
+    return section || 'N/A';
+  }
+  if (section === 'Chinese') return '中文部';
+  if (section === 'English') return '英文部';
+  if (section === 'Tamil') return '淡米尔部';
+  if (section === 'Others') return otherSection ? `其他: ${otherSection}` : '其他';
   return section || '未填写';
 }
 
@@ -390,9 +463,6 @@ export async function fetchMyUserProfile(uid) {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
-/**
- * Create unique member profile in users/{uid} after mandatory bilingual onboarding.
- */
 export async function createUserProfile(user, { name, section, otherSection = '' }) {
   const now = Date.now();
   const cleanName = String(name || '').trim().slice(0, 120);
@@ -419,8 +489,24 @@ export async function createUserProfile(user, { name, section, otherSection = ''
 }
 
 /**
- * Update existing member's visitCount (+1 once per browser session) & lastLoginAt (no duplicates!).
+ * Self-edit own profile Name / Section (owner update strictly within allowed keys).
  */
+export async function updateMyUserProfile(user, existingProfile, { name, section, otherSection = '' }) {
+  const cleanName = String(name || '').trim().slice(0, 120);
+  const cleanOther = section === 'Others' ? String(otherSection || '').trim().slice(0, 120) : '';
+  const updates = {
+    name: cleanName,
+    section,
+    otherSection: cleanOther,
+    displayName: String(user.displayName || existingProfile?.displayName || '').trim().slice(0, 120),
+    photoURL: sanitizePhotoUrl(user.photoURL || existingProfile?.photoURL),
+    visitCount: Number(existingProfile?.visitCount) || 1,
+    lastLoginAt: Date.now()
+  };
+  await updateDoc(doc(db, 'users', user.uid), updates);
+  return { ...existingProfile, ...updates };
+}
+
 export async function recordReturningVisit(user, existingProfile) {
   if (!existingProfile || existingProfile.kicked) return;
   const sessionKey = `wc_visit_logged_${user.uid}`;
@@ -442,9 +528,6 @@ export async function recordReturningVisit(user, existingProfile) {
   } catch {}
 }
 
-/**
- * Log every PDF download to pdfDownloads/{logId} for Admin auditing.
- */
 export async function logPdfDownloadToCloud({ user, profile, song, includeChords, keyLabel }) {
   if (!user || !song) return;
   const now = Date.now();
@@ -454,7 +537,7 @@ export async function logPdfDownloadToCloud({ user, profile, song, includeChords
 
   const userName = String(profile?.name || user.displayName || user.email || 'Member').trim().slice(0, 120);
   const sectionText = profile
-    ? formatSectionLabel(profile.section, profile.otherSection).slice(0, 140)
+    ? formatSectionLabel(profile.section, profile.otherSection, 'zh').slice(0, 140)
     : '未填写';
 
   await setDoc(doc(db, 'pdfDownloads', logId), {
@@ -483,13 +566,16 @@ export function subscribeAllUsers(onUpdate) {
   );
 }
 
+/**
+ * Bounded query (latest 100 PDF download logs) to protect Firestore free-tier read quotas.
+ */
 export function subscribeAllPdfDownloads(onUpdate) {
+  const q = query(collection(db, 'pdfDownloads'), orderBy('downloadedAt', 'desc'), limit(100));
   return onSnapshot(
-    collection(db, 'pdfDownloads'),
+    q,
     (snap) => {
       const list = [];
       snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
-      list.sort((a, b) => (b.downloadedAt || 0) - (a.downloadedAt || 0));
       onUpdate(list);
     },
     (err) => console.warn('pdfDownloads listener:', err)
@@ -503,7 +589,6 @@ export async function adminKickUser(uid) {
     kickedAt: now,
     kickedBy: ADMIN_EMAIL
   });
-  // Also strip any editor privileges
   try {
     await deleteDoc(doc(db, 'approvedEditors', uid));
   } catch {}
@@ -523,8 +608,3 @@ export async function adminRestoreUser(uid) {
     kickedBy: ADMIN_EMAIL
   });
 }
-
-export async function adminDeleteUserRecord(uid) {
-  await deleteDoc(doc(db, 'users', uid));
-}
-
