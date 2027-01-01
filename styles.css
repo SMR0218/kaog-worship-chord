@@ -114,6 +114,14 @@ body.day-mode .toast {
   -webkit-tap-highlight-color: transparent;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+body:not(.joint-mode) .joint-only {
+  display: none !important;
+}
+
 html, body {
   margin: 0;
   padding: 0;
