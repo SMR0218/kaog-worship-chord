@@ -304,9 +304,11 @@ export function parseYouTubeMetadata(rawTitle, authorName = '') {
     title = zhAndEn[1].trim();
   }
 
-  title = toSimplified(title).trim();
+  // Keep rawParsedTitle (preserves Traditional Chinese for Taiwanese worship LRCLIB hits)
+  const rawTitleClean = title.trim();
+  title = toSimplified(rawTitleClean).trim();
   artist = toSimplified(artist).trim();
-  return { title, artist };
+  return { title, rawTitle: rawTitleClean, artist };
 }
 
 /**
@@ -458,55 +460,88 @@ export function buildChordSheetFromPlainLyrics(rawLyrics, targetKey = 'G', autoP
 }
 
 /**
- * Search LRCLIB public lyrics API (CORS enabled).
+ * Strict title relevance checker so unrelated songs by the same artist are never mis-imported.
  */
-async function searchOnlineLyrics(title, artist) {
-  const queries = [];
-  if (title && artist) queries.push(`${title} ${artist}`);
-  if (title) queries.push(title);
+function isRelevantTrackMatch(candidateTrack, targetTitle) {
+  const cNorm = normalizeMatchKey(candidateTrack);
+  const tNorm = normalizeMatchKey(targetTitle);
+  if (!cNorm || !tNorm) return false;
+  if (cNorm === tNorm) return true;
+  if (tNorm.length >= 2 && (cNorm.includes(tNorm) || tNorm.includes(cNorm))) return true;
 
-  for (const q of queries) {
+  // Character overlap check for slight wording differences
+  const tChars = [...tNorm];
+  let matched = 0;
+  for (const ch of tChars) {
+    if (cNorm.includes(ch)) matched++;
+  }
+  return tChars.length >= 3 && (matched / tChars.length) >= 0.75;
+}
+
+/**
+ * Search LRCLIB public lyrics API using BOTH Traditional (raw) and Simplified titles,
+ * returning strictly verified candidate matches with deduplicated lyrics previews.
+ */
+async function searchOnlineLyricsCandidates(rawTitle, simpTitle, artist) {
+  const querySet = new Set();
+  if (rawTitle) querySet.add(rawTitle);
+  if (simpTitle) querySet.add(simpTitle);
+  if (rawTitle && artist) querySet.add(`${rawTitle} ${artist}`);
+
+  const seenLyricsSigs = new Set();
+  const candidates = [];
+
+  for (const q of querySet) {
     try {
       const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
       if (!res.ok) continue;
       const list = await res.json();
-      if (!Array.isArray(list) || list.length === 0) continue;
+      if (!Array.isArray(list)) continue;
 
-      // Prefer a result with non-empty plainLyrics or syncedLyrics
-      const best =
-        list.find((item) => item.plainLyrics && item.plainLyrics.trim().length > 40) ||
-        list.find((item) => item.syncedLyrics && item.syncedLyrics.trim().length > 40);
+      for (const item of list) {
+        const rawLyrics = item.plainLyrics?.trim()
+          ? item.plainLyrics.trim()
+          : stripLrcTimestamps(item.syncedLyrics);
+        if (!rawLyrics || rawLyrics.length < 35) continue;
 
-      if (best) {
-        const lyrics = best.plainLyrics?.trim()
-          ? best.plainLyrics.trim()
-          : stripLrcTimestamps(best.syncedLyrics);
-        return {
-          lyrics,
-          matchedTrack: best.trackName || title,
-          matchedArtist: best.artistName || artist
-        };
+        // Strictly verify the track name actually matches our YouTube song title!
+        if (!isRelevantTrackMatch(item.trackName, simpTitle || rawTitle)) continue;
+
+        const simpLyrics = toSimplified(rawLyrics);
+        const sig = normalizeMatchKey(simpLyrics).slice(0, 140);
+        if (seenLyricsSigs.has(sig)) continue;
+        seenLyricsSigs.add(sig);
+
+        candidates.push({
+          trackName: toSimplified(item.trackName || simpTitle || rawTitle),
+          rawTrackName: item.trackName || '',
+          artistName: toSimplified(item.artistName || artist || ''),
+          lyrics: simpLyrics
+        });
+        if (candidates.length >= 4) break;
       }
+      if (candidates.length >= 4) break;
     } catch (err) {
       console.warn('LRCLIB query failed:', err);
     }
   }
-  return null;
+
+  return candidates;
 }
 
 /**
- * Full YouTube smart recognition pipeline:
+ * YouTube smart recognition & online lyrics verification pipeline:
  * 1. Extract Video ID & fetch real title/channel from noembed.com
- * 2. Check curated worship chord bank (exact chords + key!)
- * 3. Otherwise search LRCLIB online for real lyrics + apply editable starter chords in targetKey
+ * 2. Search online (LRCLIB, both Traditional & Simplified) for verified lyrics matches FIRST
+ * 3. If verified online lyrics are found -> return candidates for user preview & confirmation BEFORE importing
+ * 4. If NOT found online -> allow automatic fallback import (curated chord bank or editable template)
  */
-export async function recognizeAndImportFromYouTube(youtubeUrl, preferredKey = 'G') {
+export async function lookupYouTubeSongWithVerification(youtubeUrl, preferredKey = 'G') {
   const videoId = extractYouTubeVideoId(youtubeUrl);
   if (!videoId) {
     throw new Error('请输入有效的 YouTube 链接（支持 youtube.com / youtu.be / shorts）');
   }
 
-  // Step 1: Fetch metadata via noembed.com (CORS *)
   const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
   const metaRes = await fetch(`https://noembed.com/embed?url=${encodeURIComponent(canonicalUrl)}`);
   if (!metaRes.ok) {
@@ -517,11 +552,12 @@ export async function recognizeAndImportFromYouTube(youtubeUrl, preferredKey = '
     throw new Error('未能识别该 YouTube 视频，请确认视频为公开状态');
   }
 
-  const { title, artist } = parseYouTubeMetadata(meta.title, meta.author_name || '');
+  const { title, rawTitle, artist } = parseYouTubeMetadata(meta.title, meta.author_name || '');
   const titleNorm = normalizeMatchKey(title);
   const rawNorm = normalizeMatchKey(meta.title);
+  const chosenKey = normalizeKey(preferredKey || 'G');
+  const chordSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(`${title || rawTitle} ${artist} 歌词 和弦谱 chords`)}`;
 
-  // Step 2: Check curated worship chord bank for instant 100% accurate chords + key
   const bankMatch = WORSHIP_CHORD_BANK.find((item) =>
     item.aliases.some((alias) => {
       const aNorm = normalizeMatchKey(alias);
@@ -529,45 +565,78 @@ export async function recognizeAndImportFromYouTube(youtubeUrl, preferredKey = '
     })
   );
 
+  // Step 2: ALWAYS search online first to find & verify real song lyrics
+  const onlineMatches = await searchOnlineLyricsCandidates(rawTitle, title, artist);
+
+  // Build confirmation candidate list if online matches exist
+  if (onlineMatches.length > 0) {
+    const candidates = [];
+
+    // If curated church chord bank also matches, put it as #1 verified option (with exact chords!)
+    if (bankMatch) {
+      candidates.push({
+        id: 'curated-exact',
+        badge: '🎸 已联网核对 + 内置精准敬拜和弦谱',
+        title: bankMatch.title,
+        artist: bankMatch.artist,
+        originalKey: bankMatch.originalKey,
+        tempo: bankMatch.tempo,
+        previewText: bankMatch.content.replace(/\[[A-G][#b]?[^\]]*\]/g, ''),
+        content: bankMatch.content
+      });
+    }
+
+    onlineMatches.forEach((m, idx) => {
+      const dedupChordSheet = buildChordSheetFromPlainLyrics(m.lyrics, chosenKey, true);
+      const cleanPreview = dedupChordSheet.replace(/\[[A-G][#b]?[^\]]*\]/g, '');
+      candidates.push({
+        id: `online-${idx}`,
+        badge: '🌐 联网搜到的原曲歌词（自动配可转调和弦）',
+        title: m.trackName || title,
+        artist: m.artistName || artist,
+        originalKey: chosenKey,
+        tempo: '',
+        previewText: cleanPreview,
+        content: dedupChordSheet
+      });
+    });
+
+    return {
+      needsConfirmation: true,
+      title: bankMatch?.title || title,
+      artist: bankMatch?.artist || artist,
+      youtubeTitle: meta.title,
+      chordSearchUrl,
+      candidates
+    };
+  }
+
+  // Step 3: Online search found NO exact match -> Auto-import fallback!
   if (bankMatch) {
     return {
-      source: 'curated-bank',
+      needsConfirmation: false,
+      source: 'auto-bank',
       title: bankMatch.title,
       artist: bankMatch.artist,
       originalKey: bankMatch.originalKey,
       tempo: bankMatch.tempo,
       content: bankMatch.content,
       youtubeTitle: meta.title,
-      chordSearchUrl: `https://www.google.com/search?q=${encodeURIComponent(`${bankMatch.title} ${bankMatch.artist} 和弦谱 chords`)}`
+      chordSearchUrl
     };
   }
 
-  // Step 3: Fetch real lyrics online via LRCLIB
-  const online = await searchOnlineLyrics(title, artist);
-  if (online && online.lyrics) {
-    const chosenKey = normalizeKey(preferredKey || 'G');
-    const content = buildChordSheetFromPlainLyrics(online.lyrics, chosenKey, true);
-    return {
-      source: 'online-lyrics',
-      title: toSimplified(title || online.matchedTrack),
-      artist: toSimplified(artist || online.matchedArtist || ''),
-      originalKey: chosenKey,
-      tempo: '',
-      content,
-      youtubeTitle: meta.title,
-      chordSearchUrl: `https://www.google.com/search?q=${encodeURIComponent(`${title} ${artist} 和弦谱 chords`)}`
-    };
-  }
-
-  // Step 4: Metadata recognized, lyrics not in LRCLIB yet — return clean title/artist + quick web search URL
+  // Auto-import metadata + clean editable template when online search has no match
+  const starterTemplate = `[Verse]\n[${chosenKey}]（请在此粘贴或输入主歌歌词）\n\n[Chorus]\n[${chosenKey}]（请在此粘贴或输入副歌歌词）`;
   return {
-    source: 'metadata-only',
+    needsConfirmation: false,
+    source: 'auto-metadata',
     title,
     artist,
-    originalKey: normalizeKey(preferredKey || 'G'),
+    originalKey: chosenKey,
     tempo: '',
-    content: '',
+    content: starterTemplate,
     youtubeTitle: meta.title,
-    chordSearchUrl: `https://www.google.com/search?q=${encodeURIComponent(`${title} ${artist} 歌词 和弦谱 chords`)}`
+    chordSearchUrl
   };
 }
