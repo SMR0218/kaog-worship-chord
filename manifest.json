@@ -1,12 +1,12 @@
 {
   "name": "KAOG中文部 · 敬拜团和弦谱",
-  "short_name": "KAOG中文部",
-  "description": "KAOG中文部敬拜团专用和弦谱与一键转调 Stage Mode Web App",
+  "short_name": "KAOG敬拜谱",
+  "description": "KAOG 加影神召会敬拜团专用和弦谱与一键转调 Stage Mode Web App",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b0f17",
+  "background_color": "#000000",
   "theme_color": "#0b0f17",
   "icons": [
     {
@@ -20,11 +20,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
     }
   ]
 }
