@@ -2935,7 +2935,8 @@ body.day-mode .leader-duty-banner {
   font-weight: 600;
 }
 
-#roster-paste-box textarea {
+#roster-paste-box textarea,
+#setlist-paste-box textarea {
   width: 100%;
   box-sizing: border-box;
   margin-top: 8px;
@@ -2951,8 +2952,93 @@ body.day-mode .leader-duty-banner {
   outline: none;
 }
 
-#roster-paste-box textarea:focus {
+#roster-paste-box textarea:focus,
+#setlist-paste-box textarea:focus {
   border-color: var(--accent);
+}
+
+/* --- 10. Smart WhatsApp Setlist Import Button & Preview Cards --- */
+.setlist-tools {
+  flex-wrap: wrap;
+}
+
+.paste-setlist-btn {
+  flex: 1 1 100% !important;
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: var(--accent) !important;
+  font-weight: 800;
+}
+
+.setlist-import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setlist-preview-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+}
+
+.setlist-preview-row.unmatched {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.06);
+}
+
+.setlist-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.setlist-preview-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.setlist-preview-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.setlist-preview-select {
+  width: 100%;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.setlist-preview-cue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.setlist-preview-cue-input {
+  flex: 1;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12.5px;
 }
 
 .roster-parse-status.ok {
