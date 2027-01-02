@@ -146,16 +146,16 @@ function parseMusiciansBlock(rawValue, rolesSet, rosterNames) {
 function parseKeywordMusicianSegments(text, addRoleName, assignPianists) {
   const segs = splitNames(text);
   for (const seg of segs) {
-    if (/(?:bass|贝斯|貝斯|低音)/i.test(seg)) {
-      addRoleName('bass', seg.replace(/[\(（]?\s*(?:bass|贝斯|貝斯|低音吉他|低音)\s*[\)）]?/gi, ''));
-    } else if (/(?:鼓手|鼓|drums?)/i.test(seg)) {
-      addRoleName('drums', seg.replace(/[\(（]?\s*(?:鼓手|鼓|drums?)\s*[\)）]?/gi, ''));
+    if (/(?:bass|bes|贝斯|貝斯|低音)/i.test(seg)) {
+      addRoleName('bass', seg.replace(/[\(（]?\s*(?:bass|bes|贝斯|貝斯|低音吉他|低音)\s*[\)）]?/gi, ''));
+    } else if (/(?:鼓手|鼓|drums?|dram)/i.test(seg)) {
+      addRoleName('drums', seg.replace(/[\(（]?\s*(?:鼓手|鼓|drums?|dram)\s*[\)）]?/gi, ''));
     } else if (/(?:piano\s*2|p2|钢琴\s*2|司琴\s*2|副琴|键盘|synth|pad)/i.test(seg)) {
       addRoleName('piano2', seg.replace(/[\(（]?\s*(?:piano\s*2|p2|钢琴\s*2|司琴\s*2|副琴|键盘|synth|pad)\s*[\)）]?/gi, ''));
-    } else if (/(?:piano\s*1?|p1|钢琴|司琴|keys?|kb)/i.test(seg)) {
-      assignPianists([seg.replace(/[\(（]?\s*(?:piano\s*1?|p1|钢琴\s*1?|司琴\s*1?|keys?|kb)\s*[\)）]?/gi, '')]);
-    } else if (/(?:电吉他|木吉他|吉他|guitar|e\.?g\.?|a\.?g\.?)/i.test(seg)) {
-      addRoleName('guitar', seg.replace(/[\(（]?\s*(?:电吉他|木吉他|吉他|guitar|e\.?g\.?|a\.?g\.?)\s*[\)）]?/gi, ''));
+    } else if (/(?:piano\s*1?|p1|钢琴|司琴|keys?|kb|papankekunci|kibod)/i.test(seg)) {
+      assignPianists([seg.replace(/[\(（]?\s*(?:piano\s*1?|p1|钢琴\s*1?|司琴\s*1?|keys?|kb|papan\s*kekunci|kibod)\s*[\)）]?/gi, '')]);
+    } else if (/(?:电吉他|木吉他|吉他|guitar|gitar|e\.?g\.?|a\.?g\.?)/i.test(seg)) {
+      addRoleName('guitar', seg.replace(/[\(（]?\s*(?:电吉他|木吉他|吉他|guitar|gitar|e\.?g\.?|a\.?g\.?)\s*[\)）]?/gi, ''));
     }
   }
 }
@@ -227,15 +227,15 @@ export function parseWhatsAppRoster(rawText, refDate = new Date()) {
     const v = entry.value.trim();
     if (!v) continue;
 
-    if (/^(?:领诗|領詩|领唱|領唱|主领|主領|带敬拜|帶敬拜|worshipleader|leader|wl)$/.test(k)) {
+    if (/^(?:领诗|領詩|领唱|領唱|主领|主領|带敬拜|帶敬拜|worshipleader|leader|wl|pemimpinpujian|ketuapujian)$/.test(k)) {
       rolesSet.add('leader');
       rosterNames.leader = splitNames(v).join(', ');
-    } else if (/^(?:伴唱|和声|和聲|合声|合聲|backingvocals?|vocals?|bv|singers?)$/.test(k)) {
+    } else if (/^(?:伴唱|和声|和聲|合声|合聲|backingvocals?|vocals?|bv|singers?|penyanyilatar|vokal|backup)$/.test(k)) {
       rolesSet.add('vocals');
       rosterNames.vocals = splitNames(v).join(', ');
-    } else if (/^(?:乐手|樂手|乐队|樂隊|配乐|band|musicians?)$/.test(k)) {
+    } else if (/^(?:乐手|樂手|乐队|樂隊|配乐|band|musicians?|pemuzik|muzik)$/.test(k)) {
       parseMusiciansBlock(v, rolesSet, rosterNames);
-    } else if (/^(?:鼓手|鼓|drums?|drummer)$/.test(k)) {
+    } else if (/^(?:鼓手|鼓|drums?|drummer|dram|pemaindram)$/.test(k)) {
       rolesSet.add('drums');
       rosterNames.drums = splitNames(v).join(', ');
     } else if (/^(?:piano1|p1|钢琴1|鋼琴1|司琴1|主琴)$/.test(k)) {
@@ -244,7 +244,7 @@ export function parseWhatsAppRoster(rawText, refDate = new Date()) {
     } else if (/^(?:piano2|p2|钢琴2|鋼琴2|司琴2|副琴|键盘|鍵盤|synth|pad)$/.test(k)) {
       rolesSet.add('piano2');
       rosterNames.piano2 = splitNames(v).join(', ');
-    } else if (/^(?:司琴|钢琴|鋼琴|piano|keys?|keyboard)$/.test(k)) {
+    } else if (/^(?:司琴|钢琴|鋼琴|piano|keys?|keyboard|papankekunci|kibod)$/.test(k)) {
       const pList = splitNames(v);
       if (pList.length >= 1) {
         rolesSet.add('piano1');
@@ -254,10 +254,10 @@ export function parseWhatsAppRoster(rawText, refDate = new Date()) {
         rolesSet.add('piano2');
         rosterNames.piano2 = pList.slice(1).join(', ');
       }
-    } else if (/^(?:电吉他|電吉他|木吉他|吉他|electricguitar|guitar|eg|ag)$/.test(k)) {
+    } else if (/^(?:电吉他|電吉他|木吉他|吉他|electricguitar|guitar|gitar|gitarelektrik|eg|ag)$/.test(k)) {
       rolesSet.add('guitar');
       rosterNames.guitar = splitNames(v).join(', ');
-    } else if (/^(?:bass|bassguitar|贝斯|貝斯|低音吉他)$/.test(k)) {
+    } else if (/^(?:bass|bassguitar|bes|gitarbes|贝斯|貝斯|低音吉他)$/.test(k)) {
       rolesSet.add('bass');
       rosterNames.bass = splitNames(v).join(', ');
     } else {
