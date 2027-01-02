@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=35" />
+  <link rel="stylesheet" href="./styles.css?v=36" />
 </head>
 <body class="chord-yellow">
   <!-- Codegrid / Realevate-Inspired Boot Intro (Plays IMMEDIATELY during app load — replaces separate loading screen!) -->
@@ -229,37 +229,65 @@
         <button id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="关闭侧边栏">✕</button>
       </div>
 
-      <!-- Dedicated Joint Worship Entry / Exit Portal -->
-      <div class="mode-portal-bar">
-        <button type="button" id="btn-toggle-joint-mode" class="btn-joint-portal">
-          🤝 进入联合敬拜
+      <!-- Collapsible Sidebar Tools & Management Drawer (Keeps Sidebar focused cleanly on Setlist & Songs!) -->
+      <div id="sidebar-tools-drawer" class="collapsible-panel sidebar-tools-drawer">
+        <button type="button" id="btn-toggle-sidebar-tools" class="collapsible-trigger" aria-expanded="false" aria-controls="sidebar-tools-body">
+          <span class="collapsible-trigger-left">
+            <span id="sidebar-tools-label">⚙ 歌单工具与更多功能</span>
+            <span id="sidebar-tools-summary" class="collapsible-summary-pill">03/01</span>
+          </span>
+          <span class="collapsible-chevron-wrap">
+            <span id="sidebar-tools-state-text" class="collapsible-state-text">展开</span>
+            <span class="collapsible-chevron" aria-hidden="true">▾</span>
+          </span>
         </button>
-      </div>
 
-      <!-- Normal Sunday Calendar, Roster & QR Share Bar (ONLY visible in Normal Mode!) -->
-      <div id="normal-calendar-bar" class="normal-calendar-bar normal-only">
-        <button type="button" id="btn-open-normal-calendar" class="calendar-trigger-btn" title="选择主日日期提前排歌">
-          <span>📅</span>
-          <span id="normal-date-label">本周主日</span>
-        </button>
-        <div class="normal-bar-actions">
-          <button type="button" id="btn-open-sunday-roster" class="mini-btn roster-mini-btn" title="设定或查看本主日服侍岗位表">
-            📋 服侍表
-          </button>
-          <button type="button" id="btn-share-normal-qr" class="mini-btn qr-mini-btn" title="生成本主日歌单二维码供乐手伴唱扫码">
-            📱 二维码
-          </button>
-        </div>
-      </div>
+        <div id="sidebar-tools-body" class="collapsible-body">
+          <div class="collapsible-body-inner sidebar-tools-inner">
+            <!-- Dedicated Joint Worship Entry / Exit Portal -->
+            <div class="mode-portal-bar">
+              <button type="button" id="btn-toggle-joint-mode" class="btn-joint-portal">
+                🤝 进入联合敬拜
+              </button>
+            </div>
 
-      <!-- Joint Worship Event Selector & Calendar (ONLY visible inside Joint Worship Mode!) -->
-      <div id="joint-event-controls" class="joint-event-controls joint-only" hidden>
-        <select id="joint-event-select" class="joint-event-select" aria-label="选择联合敬拜活动"></select>
-        <div class="joint-event-btns">
-          <button type="button" id="btn-open-joint-calendar" class="mini-btn">📅 日历</button>
-          <button type="button" id="btn-new-joint-event" class="mini-btn" hidden>+ 新建</button>
-          <button type="button" id="btn-edit-joint-event" class="mini-btn" hidden>⚙️ 排班</button>
-          <button type="button" id="btn-share-joint-event" class="mini-btn">📱 二维码</button>
+            <!-- Normal Sunday Calendar, Roster & QR Share Bar (ONLY visible in Normal Mode!) -->
+            <div id="normal-calendar-bar" class="normal-calendar-bar normal-only">
+              <button type="button" id="btn-open-normal-calendar" class="calendar-trigger-btn" title="选择主日日期提前排歌">
+                <span>📅</span>
+                <span id="normal-date-label">本周主日</span>
+              </button>
+              <div class="normal-bar-actions">
+                <button type="button" id="btn-open-sunday-roster" class="mini-btn roster-mini-btn" title="设定或查看本主日服侍岗位表">
+                  📋 服侍表
+                </button>
+                <button type="button" id="btn-share-normal-qr" class="mini-btn qr-mini-btn" title="生成本主日歌单二维码供乐手伴唱扫码">
+                  📱 二维码
+                </button>
+              </div>
+            </div>
+
+            <!-- Joint Worship Event Selector & Calendar (ONLY visible inside Joint Worship Mode!) -->
+            <div id="joint-event-controls" class="joint-event-controls joint-only" hidden>
+              <select id="joint-event-select" class="joint-event-select" aria-label="选择联合敬拜活动"></select>
+              <div class="joint-event-btns">
+                <button type="button" id="btn-open-joint-calendar" class="mini-btn">📅 日历</button>
+                <button type="button" id="btn-new-joint-event" class="mini-btn" hidden>+ 新建</button>
+                <button type="button" id="btn-edit-joint-event" class="mini-btn" hidden>⚙️ 排班</button>
+                <button type="button" id="btn-share-joint-event" class="mini-btn">📱 二维码</button>
+              </div>
+            </div>
+
+            <!-- Setlist Management Tools & Add Song / YouTube Import -->
+            <div class="drawer-action-stack">
+              <div id="setlist-tools" class="setlist-tools">
+                <button type="button" id="btn-paste-setlist" class="mini-btn paste-setlist-btn" title="直接粘贴 WhatsApp 主日诗歌清单自动识别并导入对应日期歌单" hidden>📋 粘贴导入歌单</button>
+                <button type="button" id="btn-setlist-sort-mode" class="mini-btn" title="切换本周歌单排序方式">↕ 流程排序</button>
+                <button type="button" id="btn-bundle-pdf" class="mini-btn" title="将歌单全部歌曲打包为一份 PDF">📦 歌单打包 PDF</button>
+              </div>
+              <button id="btn-new-song" class="btn btn-primary btn-full">+ 新增歌曲 / YouTube导入</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -272,7 +300,7 @@
         </button>
       </div>
 
-      <div class="sidebar-actions">
+      <div id="sidebar-library-controls" class="sidebar-actions">
         <!-- Cross-Department Song Filter (ONLY visible in Joint Worship -> All Sections Library!) -->
         <div id="joint-dept-filter" class="joint-dept-filter joint-only" hidden>
           <button type="button" class="dept-pill active" data-dept="ALL" id="dept-pill-all">全部部门</button>
@@ -283,12 +311,6 @@
         <div class="search-wrap" id="search-wrap">
           <input id="song-search" type="search" placeholder="搜索歌名、作者或调性..." aria-label="搜索歌曲" />
         </div>
-        <div id="setlist-tools" class="setlist-tools">
-          <button type="button" id="btn-paste-setlist" class="mini-btn paste-setlist-btn" title="直接粘贴 WhatsApp 主日诗歌清单自动识别并导入对应日期歌单" hidden>📋 粘贴导入歌单</button>
-          <button type="button" id="btn-setlist-sort-mode" class="mini-btn" title="切换本周歌单排序方式">↕ 流程排序</button>
-          <button type="button" id="btn-bundle-pdf" class="mini-btn" title="将歌单全部歌曲打包为一份 PDF">📦 歌单打包 PDF</button>
-        </div>
-        <button id="btn-new-song" class="btn btn-primary btn-full">+ 新增歌曲 / YouTube导入</button>
       </div>
 
       <div id="sidebar-list" class="sidebar-list"></div>
@@ -410,35 +432,50 @@
         </div>
       </header>
 
-      <!-- Transpose & Capo Toolbar -->
-      <section id="transpose-toolbar" class="transpose-bar" aria-label="转调与变调夹控制">
-        <div class="key-buttons" id="key-buttons" role="group" aria-label="12 个调快捷按钮"></div>
+      <!-- Collapsible Transpose & Capo Toolbar -->
+      <section id="transpose-toolbar" class="transpose-bar collapsible-panel" aria-label="转调与变调夹控制">
+        <button type="button" id="btn-toggle-transpose" class="collapsible-trigger transpose-trigger" aria-expanded="false" aria-controls="transpose-panel-body">
+          <span class="collapsible-trigger-left">
+            <span id="transpose-toggle-label">🎹 换调 / 变调夹</span>
+            <span id="transpose-summary-key" class="collapsible-summary-pill key-summary-pill">原调 G</span>
+          </span>
+          <span class="collapsible-chevron-wrap">
+            <span id="transpose-state-text" class="collapsible-state-text">展开</span>
+            <span class="collapsible-chevron" aria-hidden="true">▾</span>
+          </span>
+        </button>
 
-        <div class="transpose-secondary">
-          <div class="semitone-controls">
-            <button id="btn-transpose-down" class="btn btn-step" title="降半音">-1 半音</button>
-            <button id="btn-transpose-up" class="btn btn-step" title="升半音">+1 半音</button>
-            <button id="btn-transpose-reset" class="btn btn-reset">恢复原调</button>
-            <button id="btn-broadcast-key" class="btn btn-accent" title="将当前调性广播同步给全团作为本周主日定调" hidden>📢 设为主日定调</button>
-          </div>
+        <div id="transpose-panel-body" class="collapsible-body">
+          <div class="collapsible-body-inner transpose-body-inner">
+            <div class="key-buttons" id="key-buttons" role="group" aria-label="12 个调快捷按钮"></div>
 
-          <div class="capo-controls">
-            <label id="label-capo" for="capo-select" class="capo-label">变调夹 Capo</label>
-            <select id="capo-select" class="capo-select" aria-label="选择变调夹品位">
-              <option value="0">0 (无)</option>
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-              <option value="7">7</option>
-              <option value="8">8</option>
-              <option value="9">9</option>
-              <option value="10">10</option>
-              <option value="11">11</option>
-            </select>
-            <div id="key-status-badge" class="key-status-badge"></div>
+            <div class="transpose-secondary">
+              <div class="semitone-controls">
+                <button id="btn-transpose-down" class="btn btn-step" title="降半音">-1 半音</button>
+                <button id="btn-transpose-up" class="btn btn-step" title="升半音">+1 半音</button>
+                <button id="btn-transpose-reset" class="btn btn-reset">恢复原调</button>
+                <button id="btn-broadcast-key" class="btn btn-accent" title="将当前调性广播同步给全团作为本周主日定调" hidden>📢 设为主日定调</button>
+              </div>
+
+              <div class="capo-controls">
+                <label id="label-capo" for="capo-select" class="capo-label">变调夹 Capo</label>
+                <select id="capo-select" class="capo-select" aria-label="选择变调夹品位">
+                  <option value="0">0 (无)</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                  <option value="9">9</option>
+                  <option value="10">10</option>
+                  <option value="11">11</option>
+                </select>
+                <div id="key-status-badge" class="key-status-badge"></div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1119,6 +1156,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=35"></script>
+  <script type="module" src="./js/app.js?v=36"></script>
 </body>
 </html>
