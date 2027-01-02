@@ -647,7 +647,7 @@ function isIosTouchDevice() {
  *   when supported, with automatic fallback to blob download!
  * - On Desktop & Android: triggers instant direct `.pdf` file download.
  */
-async function deliverPdfBytes(pdfBytes, filename) {
+export async function deliverPdfBytes(pdfBytes, filename) {
   const blob = new Blob([pdfBytes], { type: 'application/pdf' });
 
   if (isIosTouchDevice() && typeof navigator.share === 'function' && typeof File === 'function') {
@@ -677,6 +677,46 @@ async function deliverPdfBytes(pdfBytes, filename) {
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return { sharedViaIos: false };
+}
+
+export function triggerDirectBlobDownload(pdfBytes, filename) {
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/**
+ * Pre-build a multi-page A4 setlist PDF into raw bytes + filename (so mobile Safari button tap delivers in 0ms).
+ */
+export function buildSetlistBundlePdfBytes(songConfigs, includeChords = true, bundleLabel = 'KAOG本周歌单') {
+  if (!Array.isArray(songConfigs) || songConfigs.length === 0) {
+    throw new Error('歌单为空');
+  }
+  const totalPages = songConfigs.length;
+  const jpegPages = songConfigs.map((cfg, idx) => {
+    const canvas = renderSongToSinglePageCanvas({
+      ...cfg,
+      includeChords,
+      pageNumber: idx + 1,
+      totalPages,
+      orderPrefix: `${idx + 1}. `
+    });
+    return dataUrlToUint8Array(canvas.toDataURL('image/jpeg', 0.90));
+  });
+
+  const pdfBytes = buildMultiPagePdf(jpegPages, PAGE_W, PAGE_H);
+  const now = new Date();
+  const dateTag = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+  const safeLabel = String(bundleLabel || 'KAOG歌单').replace(/[\\/:*?"<>|]/g, '_');
+  const filename = `${safeLabel}-${dateTag}-${includeChords ? '含和弦' : '纯歌词'}.pdf`;
+
+  return { pdfBytes, filename, pageCount: totalPages, byteLength: pdfBytes.length };
 }
 
 /**
@@ -727,27 +767,7 @@ export async function downloadSongAsPdf({
  * each with KAOG 加影神召会 bottom watermark + page X / N).
  */
 export async function downloadSetlistBundleAsPdf(songConfigs, includeChords = true, bundleLabel = 'KAOG本周歌单') {
-  if (!Array.isArray(songConfigs) || songConfigs.length === 0) {
-    throw new Error('歌单为空');
-  }
-  const totalPages = songConfigs.length;
-  const jpegPages = songConfigs.map((cfg, idx) => {
-    const canvas = renderSongToSinglePageCanvas({
-      ...cfg,
-      includeChords,
-      pageNumber: idx + 1,
-      totalPages,
-      orderPrefix: `${idx + 1}. `
-    });
-    return dataUrlToUint8Array(canvas.toDataURL('image/jpeg', 0.90));
-  });
-
-  const pdfBytes = buildMultiPagePdf(jpegPages, PAGE_W, PAGE_H);
-  const now = new Date();
-  const dateTag = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const safeLabel = String(bundleLabel || 'KAOG歌单').replace(/[\\/:*?"<>|]/g, '_');
-  const filename = `${safeLabel}-${dateTag}-${includeChords ? '含和弦' : '纯歌词'}.pdf`;
-
+  const { pdfBytes, filename, pageCount, byteLength } = buildSetlistBundlePdfBytes(songConfigs, includeChords, bundleLabel);
   const delivery = await deliverPdfBytes(pdfBytes, filename);
-  return { filename, pageCount: totalPages, byteLength: pdfBytes.length, ...delivery };
+  return { filename, pageCount, byteLength, ...delivery };
 }
