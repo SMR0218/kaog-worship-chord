@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=33" />
+  <link rel="stylesheet" href="./styles.css?v=35" />
 </head>
 <body class="chord-yellow">
   <!-- Codegrid / Realevate-Inspired Boot Intro (Plays IMMEDIATELY during app load — replaces separate loading screen!) -->
@@ -385,6 +385,7 @@
         </div>
 
         <div class="header-controls">
+          <button id="btn-stage-focus" class="btn btn-focus-pill" title="进入全屏专注看谱模式（向上滑动呼出退出按钮）">⛶ 专注模式</button>
           <button id="btn-serving-role" class="btn btn-role-pill" title="选择您的服侍岗位（自动适配谱面，如 Bass 根音 / 伴唱纯歌词）">👤 选择岗位</button>
           <button id="btn-stage-lyrics-only" class="btn btn-ghost" title="一键隐藏和弦，切换大字纯歌词舞台视图">🎤 纯歌词</button>
           <div class="control-group" title="调整字号">
@@ -399,14 +400,13 @@
           </div>
           <button id="btn-theme-mode" class="btn btn-ghost" title="切换日间 / 夜间模式">☀ 日间</button>
           <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色">和弦色</button>
-          <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF">📄 下载PDF</button>
+          <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF / 投影歌词">📄 下载PDF</button>
           <button id="btn-lang-toggle" class="btn btn-ghost" title="切换界面语言">EN</button>
           <button id="btn-open-inspect" class="btn btn-inspect-trigger" title="最高管理员沙盒巡检模式：查看其他部门功能，操作不保存" hidden>🧪 巡检</button>
           <button id="btn-open-admin" class="btn btn-ghost" title="管理员后台" hidden>
             <span id="admin-header-label">🛡 后台</span> <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
           </button>
           <button id="btn-edit-current" class="btn btn-ghost" title="编辑当前歌曲">编辑</button>
-          <button id="btn-stage-focus" class="btn btn-ghost" title="舞台专注模式">专注</button>
         </div>
       </header>
 
@@ -443,8 +443,8 @@
         </div>
       </section>
 
-      <!-- Floating Exit Focus Button -->
-      <button id="btn-exit-focus" class="exit-focus-btn" hidden>退出专注模式</button>
+      <!-- Floating Exit Focus Button (Hidden by default in Focus Mode; pops up in top-right corner ONLY when scrolling up!) -->
+      <button id="btn-exit-focus" class="exit-focus-btn" hidden>✕ 退出专注模式</button>
 
       <!-- Chord Sheet Viewport -->
       <section id="sheet-viewport" class="sheet-viewport" tabindex="0">
@@ -620,7 +620,7 @@ G        D/F#    Em        Bm
     </div>
   </div>
 
-  <!-- PDF Export Choice Modal (Single Song + Full Weekly Setlist Bundle) -->
+  <!-- PDF & Projection Export Choice Modal (Select First -> Confirm Download at Bottom!) -->
   <div id="pdf-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
     <div class="modal-card modal-compact">
       <div class="modal-header">
@@ -630,40 +630,47 @@ G        D/F#    Em        Bm
       <div class="modal-body">
         <p id="pdf-modal-desc" class="pdf-modal-desc"></p>
         <div class="pdf-option-list">
-          <button type="button" id="btn-pdf-with-key" class="pdf-option-card">
+          <button type="button" id="btn-pdf-with-key" class="pdf-option-card dl-selectable" data-dl-option="pdf-with-key" aria-pressed="false">
             <div class="pdf-opt-icon">🎸</div>
             <div class="pdf-opt-text">
               <div id="pdf-opt-key-title" class="pdf-opt-title">含和弦与调性版（With Key）</div>
               <div id="pdf-opt-key-sub" class="pdf-opt-sub"></div>
             </div>
+            <span class="dl-check-badge" aria-hidden="true">✓</span>
           </button>
-          <button type="button" id="btn-pdf-lyrics-only" class="pdf-option-card">
+          <button type="button" id="btn-pdf-lyrics-only" class="pdf-option-card dl-selectable" data-dl-option="pdf-lyrics-only" aria-pressed="false">
             <div class="pdf-opt-icon">🎤</div>
             <div class="pdf-opt-text">
               <div id="pdf-opt-lyrics-title" class="pdf-opt-title">纯歌词版（Lyrics Only）</div>
               <div id="pdf-opt-lyrics-sub" class="pdf-opt-sub"></div>
             </div>
+            <span class="dl-check-badge" aria-hidden="true">✓</span>
           </button>
         </div>
 
         <div id="pdf-bundle-section" class="pdf-bundle-section">
           <div id="pdf-bundle-hint" class="pdf-bundle-hint">或打包导出整份本周歌单（每首歌独立 1 页 A4）：</div>
           <div class="pdf-bundle-row">
-            <button type="button" id="btn-pdf-bundle-key" class="btn btn-accent">📦 歌单全套（含和弦）</button>
-            <button type="button" id="btn-pdf-bundle-lyrics" class="btn btn-ghost" style="border-color:var(--border);">📦 歌单全套（纯歌词）</button>
+            <button type="button" id="btn-pdf-bundle-key" class="btn btn-dl-choice dl-selectable" data-dl-option="bundle-with-key" aria-pressed="false">📦 歌单全套（含和弦）</button>
+            <button type="button" id="btn-pdf-bundle-lyrics" class="btn btn-dl-choice dl-selectable" data-dl-option="bundle-lyrics-only" aria-pressed="false">📦 歌单全套（纯歌词）</button>
           </div>
         </div>
 
         <div id="projection-export-section" class="pdf-bundle-section">
           <div id="proj-section-title" class="pdf-bundle-hint">堂会投影歌词导出（自动去和弦 · 每页 2 行）：</div>
           <div class="pdf-bundle-row">
-            <button type="button" id="btn-proj-single-txt" class="btn btn-ghost" style="border-color:var(--border);">📽 本首 ProPresenter (.txt)</button>
-            <button type="button" id="btn-proj-single-pptx" class="btn btn-ghost" style="border-color:var(--border);">📊 本首 PowerPoint (.pptx)</button>
+            <button type="button" id="btn-proj-single-txt" class="btn btn-dl-choice dl-selectable" data-dl-option="proj-single-txt" aria-pressed="false">📽 本首 ProPresenter (.txt)</button>
+            <button type="button" id="btn-proj-single-pptx" class="btn btn-dl-choice dl-selectable" data-dl-option="proj-single-pptx" aria-pressed="false">📊 本首 PowerPoint (.pptx)</button>
           </div>
           <div id="proj-setlist-row" class="pdf-bundle-row">
-            <button type="button" id="btn-proj-setlist-txt" class="btn btn-ghost" style="border-color:var(--border);">📽 整份歌单 ProPresenter (.txt)</button>
-            <button type="button" id="btn-proj-setlist-pptx" class="btn btn-primary">📊 整份歌单 PowerPoint (.pptx)</button>
+            <button type="button" id="btn-proj-setlist-txt" class="btn btn-dl-choice dl-selectable" data-dl-option="proj-setlist-txt" aria-pressed="false">📽 整份歌单 ProPresenter (.txt)</button>
+            <button type="button" id="btn-proj-setlist-pptx" class="btn btn-dl-choice dl-selectable" data-dl-option="proj-setlist-pptx" aria-pressed="false">📊 整份歌单 PowerPoint (.pptx)</button>
           </div>
+        </div>
+
+        <div class="modal-footer pdf-confirm-footer">
+          <button type="button" id="btn-cancel-pdf-modal" class="btn btn-ghost">取消</button>
+          <button type="button" id="btn-confirm-download" class="btn btn-primary btn-dl-confirm" disabled>请先选择上方要下载的版本</button>
         </div>
       </div>
     </div>
@@ -1112,6 +1119,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=34"></script>
+  <script type="module" src="./js/app.js?v=35"></script>
 </body>
 </html>
