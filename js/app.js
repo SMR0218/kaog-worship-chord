@@ -29,9 +29,15 @@ import {
   normalizeKey
 } from './transpose.js';
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
-import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
+import {
+  downloadSongAsPdf,
+  downloadSetlistBundleAsPdf,
+  buildSetlistBundlePdfBytes,
+  deliverPdfBytes,
+  triggerDirectBlobDownload
+} from './pdf.js?v=40';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=37';
+import { t } from './i18n.js?v=40';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -83,8 +89,11 @@ import {
   subscribeAllUsers,
   subscribeAllPdfDownloads,
   adminKickUser,
-  adminRestoreUser
-} from './firebase.js?v=37';
+  adminRestoreUser,
+  buildGuestShareId,
+  publishGuestSetlistSnapshot,
+  fetchGuestSetlistSnapshot
+} from './firebase.js?v=40';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
@@ -212,6 +221,7 @@ const state = {
 
   // Interactive Calendar Modal state
   calendarContext: 'normal', // 'normal' | 'joint'
+  shareModalKind: 'normal', // 'normal' | 'joint'
   calendarViewYear: new Date().getFullYear(),
   calendarViewMonth: new Date().getMonth(),
 
@@ -513,6 +523,16 @@ const el = {
   kickedDesc: document.getElementById('kicked-desc'),
   btnKickedLogout: document.getElementById('btn-kicked-logout'),
 
+  guestPdfGate: document.getElementById('guest-pdf-gate'),
+  guestPdfTitle: document.getElementById('guest-pdf-title'),
+  guestPdfSub: document.getElementById('guest-pdf-sub'),
+  guestPdfStatus: document.getElementById('guest-pdf-status'),
+  guestSongPreview: document.getElementById('guest-song-preview'),
+  btnGuestDownloadPdf: document.getElementById('btn-guest-download-pdf'),
+  btnGuestReadInline: document.getElementById('btn-guest-read-inline'),
+  guestInlineLyrics: document.getElementById('guest-inline-lyrics'),
+  btnGuestGoMusician: document.getElementById('btn-guest-go-musician'),
+
   appShell: document.getElementById('app'),
 
   sidebar: document.getElementById('sidebar'),
@@ -795,6 +815,17 @@ const el = {
   jointRestoreDesc: document.getElementById('joint-restore-desc'),
   btnDismissRestoreEvent: document.getElementById('btn-dismiss-restore-event'),
   btnConfirmRestoreEvent: document.getElementById('btn-confirm-restore-event'),
+
+  shareTypeModal: document.getElementById('share-type-modal'),
+  shareTypeTitle: document.getElementById('share-type-title'),
+  btnCloseShareType: document.getElementById('btn-close-share-type'),
+  shareTypeDesc: document.getElementById('share-type-desc'),
+  btnSharePickMusician: document.getElementById('btn-share-pick-musician'),
+  shareTypeMusicianTitle: document.getElementById('share-type-musician-title'),
+  shareTypeMusicianSub: document.getElementById('share-type-musician-sub'),
+  btnSharePickGuest: document.getElementById('btn-share-pick-guest'),
+  shareTypeGuestTitle: document.getElementById('share-type-guest-title'),
+  shareTypeGuestSub: document.getElementById('share-type-guest-sub'),
 
   eventShareModal: document.getElementById('event-share-modal'),
   eventShareTitle: document.getElementById('event-share-title'),
@@ -1880,9 +1911,68 @@ function getCurrentSong() {
 
 function getSongPref(songId) {
   if (!state.songPrefs[songId]) {
-    state.songPrefs[songId] = { transpose: null, capo: 0 };
+    state.songPrefs[songId] = { transpose: null, capo: 0, baseBroadcastKey: '' };
   }
   return state.songPrefs[songId];
+}
+
+/**
+ * Real-Time Worship Leader Broadcast Key Reconciler:
+ * Whenever the Worship Leader updates setlistKeys / eventKeys in cloud, automatically clear any
+ * older local musician transpose overrides so EVERY musician's sheet snaps instantly to the leader's key
+ * (while keeping each guitarist's personal Capo intact!).
+ */
+function reconcileBroadcastKeys(prevKeysMap, nextKeysMap, { announce = false } = {}) {
+  const prev = prevKeysMap && typeof prevKeysMap === 'object' ? prevKeysMap : {};
+  const next = nextKeysMap && typeof nextKeysMap === 'object' ? nextKeysMap : {};
+  let prefsDirty = false;
+  const liveChanged = [];
+
+  for (const [songId, rawKey] of Object.entries(next)) {
+    const bKey = rawKey ? normalizeKey(rawKey) : '';
+    if (!bKey) continue;
+    const prevKey = prev[songId] ? normalizeKey(prev[songId]) : '';
+    const pref = state.songPrefs[songId];
+    const keyChangedInCloud = prevKey !== bKey;
+
+    if (pref) {
+      if (keyChangedInCloud || pref.baseBroadcastKey !== bKey) {
+        if (typeof pref.transpose === 'number' || pref.baseBroadcastKey !== bKey) {
+          pref.transpose = null;
+          pref.baseBroadcastKey = bKey;
+          prefsDirty = true;
+        }
+      }
+    } else if (keyChangedInCloud) {
+      state.songPrefs[songId] = { transpose: null, capo: 0, baseBroadcastKey: bKey };
+      prefsDirty = true;
+    }
+
+    if (announce && keyChangedInCloud) {
+      liveChanged.push({ songId, key: bKey });
+    }
+  }
+
+  for (const [songId, rawPrev] of Object.entries(prev)) {
+    if (rawPrev && !next[songId]) {
+      const pref = state.songPrefs[songId];
+      if (pref && pref.baseBroadcastKey) {
+        pref.baseBroadcastKey = '';
+        prefsDirty = true;
+      }
+    }
+  }
+
+  if (prefsDirty) saveSongPrefs();
+
+  if (announce && liveChanged.length > 0 && state.user) {
+    const currentHit = liveChanged.find((c) => c.songId === state.ui.currentSongId) || liveChanged[0];
+    const hitSong = state.songs.find((s) => s.id === currentHit.songId);
+    const titleStr = hitSong ? getDisplaySongTitle(hitSong) : '';
+    if (titleStr) {
+      showToast(`${tr('keySyncedToastPrefix')}${titleStr} → ${currentHit.key}${tr('keySyncedToastSuffix')}`);
+    }
+  }
 }
 
 function getEffectiveSongKeys(song) {
@@ -1898,7 +1988,13 @@ function getEffectiveSongKeys(song) {
   let transposeSteps = 0;
   let usingBroadcast = false;
 
-  if (typeof pref.transpose === 'number') {
+  // If the Worship Leader has broadcast a key and this musician has NOT explicitly overridden THAT exact broadcast key,
+  // ALWAYS follow the Worship Leader's broadcast key automatically!
+  if (broadcastKey && pref.baseBroadcastKey !== broadcastKey) {
+    const diff = getSemitoneDiff(origKey, broadcastKey);
+    transposeSteps = diff > 6 ? diff - 12 : diff;
+    usingBroadcast = true;
+  } else if (typeof pref.transpose === 'number') {
     transposeSteps = pref.transpose;
   } else if (broadcastKey) {
     const diff = getSemitoneDiff(origKey, broadcastKey);
@@ -2356,11 +2452,13 @@ function subscribeToActiveSectionSetlist() {
     setlistUnsub = null;
   }
   const targetSection = state.activeSection;
+  let hasInitialLegacySnap = false;
   setlistUnsub = subscribeSetlistConfig(
     targetSection,
     (cfg) => {
       if (state.inspectMode.active) return;
       if (state.activeSection !== targetSection) return;
+      const prevLegacyKeys = { ...(state.legacySetlistKeys || {}) };
       if (cfg) {
         state.legacySetlist = cfg.songIds;
         state.legacySetlistKeys = cfg.setlistKeys || {};
@@ -2386,6 +2484,11 @@ function subscribeToActiveSectionSetlist() {
         state.legacyLeaderNames = [];
         state.legacyLeaderUids = [];
       }
+      const hasDatedDoc = Boolean(state.sundaySetlistsBySection[state.activeSection]?.[state.selectedSundayDate]);
+      if (state.mode === 'normal' && !hasDatedDoc && state.selectedSundayDate === getUpcomingSundayIso()) {
+        reconcileBroadcastKeys(prevLegacyKeys, state.legacySetlistKeys, { announce: hasInitialLegacySnap });
+      }
+      hasInitialLegacySnap = true;
       saveOfflineSnapshot();
       if (state.mode === 'normal') {
         ensureCurrentSongSelected();
@@ -3108,6 +3211,7 @@ async function startAuthenticatedAppSession(user) {
   subscribeToActiveSectionSetlist();
 
   // Per-date Advance Calendar Sunday Setlists
+  let hasInitialSundaySnap = false;
   unsubscribers.push(
     subscribeSundaySetlists(
       (bySec) => {
@@ -3115,7 +3219,15 @@ async function startAuthenticatedAppSession(user) {
           state.inspectCloudBuffer.sundaySetlists = bySec;
           return;
         }
+        const prevActiveKeys = {
+          ...(state.sundaySetlistsBySection[state.activeSection]?.[state.selectedSundayDate]?.setlistKeys || {})
+        };
         state.sundaySetlistsBySection = bySec;
+        const nextActiveKeys = bySec[state.activeSection]?.[state.selectedSundayDate]?.setlistKeys || {};
+        if (state.mode === 'normal') {
+          reconcileBroadcastKeys(prevActiveKeys, nextActiveKeys, { announce: hasInitialSundaySnap });
+        }
+        hasInitialSundaySnap = true;
         saveOfflineSnapshot();
         if (state.pendingSundayTarget && state.mode === 'normal') {
           const ordered = getOrderedSetlistSongs();
@@ -3138,6 +3250,7 @@ async function startAuthenticatedAppSession(user) {
   );
 
   // Joint Worship Events (Active + Archived Cloud Backups)
+  let hasInitialJointSnap = false;
   unsubscribers.push(
     subscribeJointEvents(
       (events) => {
@@ -3145,6 +3258,10 @@ async function startAuthenticatedAppSession(user) {
           state.inspectCloudBuffer.jointEvents = events;
           return;
         }
+        const prevJointEvt = state.activeJointEventId
+          ? state.jointEvents.find((e) => e.id === state.activeJointEventId)
+          : null;
+        const prevEvtKeys = { ...(prevJointEvt?.eventKeys || {}) };
         state.jointEvents = events;
         saveOfflineSnapshot();
         const activeEvts = getActiveJointEvents();
@@ -3162,6 +3279,13 @@ async function startAuthenticatedAppSession(user) {
         if ((!state.activeJointEventId || !activeEvts.some((e) => e.id === state.activeJointEventId)) && activeEvts.length > 0) {
           state.activeJointEventId = activeEvts[0].id;
         }
+        const nextJointEvt = state.activeJointEventId
+          ? activeEvts.find((e) => e.id === state.activeJointEventId)
+          : null;
+        if (state.mode === 'joint' && nextJointEvt) {
+          reconcileBroadcastKeys(prevEvtKeys, nextJointEvt.eventKeys || {}, { announce: hasInitialJointSnap });
+        }
+        hasInitialJointSnap = true;
         if (state.mode === 'joint') {
           ensureCurrentSongSelected();
           renderAll();
@@ -3860,6 +3984,7 @@ function renderStage() {
       const diff = getSemitoneDiff(origKey, keyLabel);
       const signedDiff = diff > 6 ? diff - 12 : diff;
       pref.transpose = signedDiff;
+      pref.baseBroadcastKey = broadcastKey || '';
       saveSongPrefs();
       renderStage();
       renderSidebar();
@@ -4380,7 +4505,106 @@ function closeJointEventModal() {
   el.jointEventModal.hidden = true;
 }
 
-// Shared QR Code Modal — Supports BOTH Normal Sunday Setlist AND Joint Worship Event!
+// QR Share Audience Choice Popup (Musicians Login vs. Guests No-Login Direct Lyrics-Only PDF!)
+function openShareTypeModal(kind) {
+  if (kind === 'joint' && !getActiveJointEvent()) {
+    showToast(state.ui.lang === 'en' ? 'Create a Joint Event first' : state.ui.lang === 'ms' ? 'Cipta Acara Gabungan dahulu' : '请先新建一场联合活动');
+    return;
+  }
+  state.shareModalKind = kind === 'joint' ? 'joint' : 'normal';
+  el.shareTypeTitle.textContent = tr('shareTypeModalTitle');
+  el.shareTypeDesc.textContent = tr('shareTypeModalDesc');
+  el.shareTypeMusicianTitle.textContent = tr('shareTypeMusicianTitle');
+  el.shareTypeMusicianSub.textContent = tr('shareTypeMusicianSub');
+  el.shareTypeGuestTitle.textContent = tr('shareTypeGuestTitle');
+  el.shareTypeGuestSub.textContent = tr('shareTypeGuestSub');
+  el.shareTypeModal.hidden = false;
+}
+
+function closeShareTypeModal() {
+  el.shareTypeModal.hidden = true;
+}
+
+// Guest / Congregation No-Login Direct Lyrics-Only PDF QR Modal
+async function openGuestQrModal(kind) {
+  const base = (location.protocol.startsWith('http') && !location.hostname.includes('localhost'))
+    ? `${location.origin}${location.pathname}`
+    : PUBLIC_APP_URL;
+
+  const isJoint = kind === 'joint';
+  const evt = isJoint ? getActiveJointEvent() : null;
+  if (isJoint && !evt) {
+    showToast('请先新建一场联合活动');
+    return;
+  }
+
+  const orderedSongs = getOrderedSetlistSongs();
+  if (orderedSongs.length === 0) {
+    showToast(tr('guestQrEmpty'));
+    return;
+  }
+
+  const shareId = buildGuestShareId({
+    kind: isJoint ? 'joint' : 'normal',
+    section: state.activeSection,
+    date: state.selectedSundayDate,
+    eventId: evt?.id
+  });
+  if (!shareId) {
+    showToast('无法生成访客链接');
+    return;
+  }
+
+  const dmy = formatDmyDate(isJoint ? (evt.date || toIsoDate(new Date())) : state.selectedSundayDate);
+  const titleStr = isJoint
+    ? `${evt.title || 'KAOG 联合敬拜'}${dmy ? ` (${dmy})` : ''}`
+    : `${getBrandTitleForCurrentContext()} · ${dmy} 主日诗歌`;
+  const subtitleStr = `${getBrandTitleForCurrentContext()} · 纯歌词版 (Lyrics Only)`;
+
+  try {
+    if (canManageCurrentSetlist()) {
+      if (!state.inspectMode.active) {
+        await publishGuestSetlistSnapshot({
+          shareId,
+          title: titleStr,
+          subtitle: subtitleStr,
+          date: isJoint ? (evt.date || '') : state.selectedSundayDate,
+          section: isJoint ? 'Joint' : state.activeSection,
+          songs: orderedSongs.map((s) => ({
+            title: getDisplaySongTitle(s),
+            artist: s.artist || '',
+            content: s.content || ''
+          }))
+        });
+      }
+    } else {
+      const existing = await fetchGuestSetlistSnapshot(shareId);
+      if (!existing || !Array.isArray(existing.songs) || existing.songs.length === 0) {
+        showToast(tr('guestQrNeedLeader'));
+        return;
+      }
+    }
+  } catch (err) {
+    console.error('Guest QR publish/check error:', err);
+    showToast(state.ui.lang === 'en' ? 'Failed to prepare Guest PDF QR' : '生成访客二维码失败，请检查网络或重试');
+    return;
+  }
+
+  const shareUrl = `${base}?guestPdf=${encodeURIComponent(shareId)}`;
+  el.eventShareTitle.textContent = `${tr('guestQrTitle')}${dmy ? `（${dmy}）` : ''}`;
+  el.eventShareDesc.textContent = tr('guestQrDesc');
+  el.shareRolesPreview.innerHTML = [
+    `<span class="roster-chip">🎁 免登录直下</span>`,
+    `<span class="roster-chip">🎤 纯歌词（无和弦）</span>`,
+    `<span class="roster-chip">📄 共 ${orderedSongs.length} 首歌 · A4 PDF</span>`
+  ].join('');
+  el.btnShareEditRoster.hidden = true;
+  el.eventShareUrl.value = shareUrl;
+  el.eventQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(shareUrl)}`;
+  el.eventShareModal.hidden = false;
+}
+
+// Shared QR Code Modal (Musicians / Vocals Login Version — Kept Unchanged!)
 function openShareQrModal(kind) {
   const base = (location.protocol.startsWith('http') && !location.hostname.includes('localhost'))
     ? `${location.origin}${location.pathname}`
@@ -5432,7 +5656,21 @@ function bindEvents() {
   // Normal Sunday Calendar, Roster & QR Share Buttons
   el.btnOpenNormalCalendar.addEventListener('click', () => openCalendarModal('normal'));
   el.btnOpenSundayRoster.addEventListener('click', openSundayRosterModal);
-  el.btnShareNormalQr.addEventListener('click', () => openShareQrModal('normal'));
+  el.btnShareNormalQr.addEventListener('click', () => openShareTypeModal('normal'));
+
+  // QR Share Audience Choice Menu (Musicians Login vs. Guests No-Login Lyrics-Only PDF)
+  el.btnCloseShareType.addEventListener('click', closeShareTypeModal);
+  el.shareTypeModal.addEventListener('click', (e) => {
+    if (e.target === el.shareTypeModal) closeShareTypeModal();
+  });
+  el.btnSharePickMusician.addEventListener('click', () => {
+    closeShareTypeModal();
+    openShareQrModal(state.shareModalKind);
+  });
+  el.btnSharePickGuest.addEventListener('click', async () => {
+    closeShareTypeModal();
+    await openGuestQrModal(state.shareModalKind);
+  });
 
   // Serving Role Picker & Lyrics-Only Stage Controls
   el.btnServingRole.addEventListener('click', openServingRoleModal);
@@ -5667,7 +5905,7 @@ function bindEvents() {
     const evt = getActiveJointEvent();
     if (evt) openJointEventModal(evt);
   });
-  el.btnShareJointEvent.addEventListener('click', () => openShareQrModal('joint'));
+  el.btnShareJointEvent.addEventListener('click', () => openShareTypeModal('joint'));
 
   // Interactive Calendar Modal navigation
   el.btnCloseCalendarModal.addEventListener('click', closeCalendarModal);
@@ -6232,9 +6470,13 @@ function bindEvents() {
           state.user.email,
           { isDesignatedLeaderOnly: !canEditSongs() }
         );
-        getSongPref(song.id).transpose = null;
+        const pref = getSongPref(song.id);
+        pref.transpose = null;
+        pref.baseBroadcastKey = keys.soundingKey;
         saveSongPrefs();
-        showToast(`📢 已设为本场活动定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`);
+        renderStage();
+        renderSidebar();
+        showToast(`📢 已设为本场活动定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调（已自动同步全体乐手）`);
       } catch (err) {
         console.error(err);
         showToast('设置活动定调失败');
@@ -6251,13 +6493,19 @@ function bindEvents() {
         setlistKeys: nextKeys,
         sortMode: curCfg.sortMode
       });
-      getSongPref(song.id).transpose = null;
+      const pref = getSongPref(song.id);
+      pref.transpose = null;
+      pref.baseBroadcastKey = keys.soundingKey;
       saveSongPrefs();
+      renderStage();
+      renderSidebar();
       const dmy = formatDmyDate(state.selectedSundayDate);
       showToast(
         state.ui.lang === 'en'
-          ? `📢 Broadcast Key ${keys.soundingKey} for "${song.title}" (${dmy})`
-          : `📢 已广播 ${dmy} 主日定调：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调！`
+          ? `📢 Broadcast Key ${keys.soundingKey} for "${song.title}" (${dmy}) — synced to all musicians!`
+          : state.ui.lang === 'ms'
+            ? `📢 Nada Ahad ${keys.soundingKey} untuk "${song.title}" (${dmy}) disiarkan kepada semua pemuzik!`
+            : `📢 已设为主日定调（${dmy}）：《${getDisplaySongTitle(song)}》→ ${keys.soundingKey} 调（已自动同步全体乐手）`
       );
     } catch (err) {
       console.error(err);
@@ -6561,6 +6809,7 @@ function bindEvents() {
     let next = ((keys.transposeSteps - 1 + 12) % 12);
     if (next > 6) next -= 12;
     pref.transpose = next;
+    pref.baseBroadcastKey = keys.broadcastKey || '';
     saveSongPrefs();
     renderStage();
     renderSidebar();
@@ -6574,6 +6823,7 @@ function bindEvents() {
     let next = ((keys.transposeSteps + 1 + 12) % 12);
     if (next > 6) next -= 12;
     pref.transpose = next;
+    pref.baseBroadcastKey = keys.broadcastKey || '';
     saveSongPrefs();
     renderStage();
     renderSidebar();
@@ -6582,8 +6832,24 @@ function bindEvents() {
   el.btnTransposeReset.addEventListener('click', () => {
     const song = getCurrentSong();
     if (!song) return;
+    const keys = getEffectiveSongKeys(song);
     const pref = getSongPref(song.id);
+    if (keys.broadcastKey && keys.soundingKey !== keys.broadcastKey) {
+      pref.transpose = null;
+      pref.baseBroadcastKey = keys.broadcastKey;
+      pref.capo = 0;
+      saveSongPrefs();
+      renderStage();
+      renderSidebar();
+      showToast(
+        state.ui.lang === 'en'
+          ? `Synced back to Worship Leader Key (${keys.broadcastKey})`
+          : `已恢复领唱主日定调（${keys.broadcastKey} 调）`
+      );
+      return;
+    }
     pref.transpose = 0;
+    pref.baseBroadcastKey = keys.broadcastKey || '';
     pref.capo = 0;
     saveSongPrefs();
     renderStage();
@@ -6841,6 +7107,7 @@ function bindEvents() {
       else if (!el.jointRestoreModal.hidden) el.jointRestoreModal.hidden = true;
       else if (!el.jointExitModal.hidden) el.jointExitModal.hidden = true;
       else if (!el.calendarModal.hidden) closeCalendarModal();
+      else if (!el.shareTypeModal.hidden) closeShareTypeModal();
       else if (!el.eventShareModal.hidden) closeEventShareModal();
       else if (!el.jointEventModal.hidden) closeJointEventModal();
       else if (!el.gmailReviewModal.hidden) closeGmailReviewModal();
@@ -6867,7 +7134,119 @@ function registerSW() {
   }
 }
 
+// --- Zero-Login Guest / Congregation Direct Lyrics-Only PDF Mode (?guestPdf=...) ---
+async function startGuestPdfMode(shareId) {
+  document.documentElement.classList.remove('first-visit-lang-gate');
+  document.documentElement.classList.add('guest-pdf-mode');
+  if (el.loginWelcomeOverlay) el.loginWelcomeOverlay.hidden = true;
+  if (el.authLoading) el.authLoading.hidden = true;
+  if (el.authGate) el.authGate.hidden = true;
+  if (el.langGate) el.langGate.hidden = true;
+  if (el.profileGate) el.profileGate.hidden = true;
+  if (el.appShell) el.appShell.hidden = true;
+  if (el.guestPdfGate) el.guestPdfGate.hidden = false;
+
+  el.btnGuestGoMusician?.addEventListener('click', () => {
+    window.location.href = `${window.location.origin}${window.location.pathname}`;
+  });
+
+  try {
+    const data = await fetchGuestSetlistSnapshot(shareId);
+    if (!data || !Array.isArray(data.songs) || data.songs.length === 0) {
+      el.guestPdfStatus.className = 'guest-pdf-status is-error';
+      el.guestPdfStatus.textContent = '未找到该份纯歌词歌单（可能已过期或领唱尚未发布）。请向现场敬拜团索取最新二维码。';
+      el.btnGuestDownloadPdf.disabled = true;
+      return;
+    }
+
+    el.guestPdfTitle.textContent = data.title || 'KAOG 敬拜纯歌词歌单';
+    const dmy = formatDmyDate(data.date || '');
+    el.guestPdfSub.textContent = [data.subtitle || 'KAOG 加影神召会 · 纯歌词版（无和弦）', dmy].filter(Boolean).join(' · ');
+
+    // Show clean song lineup preview
+    el.guestSongPreview.innerHTML = data.songs.map((s, idx) => `
+      <div class="guest-song-preview-row">
+        <span>${idx + 1}. ${escapeHtml(s.title)}</span>
+        ${s.artist ? `<span class="guest-song-preview-artist">${escapeHtml(s.artist)}</span>` : ''}
+      </div>
+    `).join('');
+    el.guestSongPreview.hidden = false;
+
+    // Pre-build complete Lyrics-Only A4 PDF bytes (ZERO chords, ZERO key, KAOG watermark on every page!)
+    const songConfigs = data.songs.map((s) => ({
+      song: {
+        title: s.title,
+        artist: s.artist || '',
+        content: s.content || ''
+      },
+      origKey: 'C',
+      soundingKey: 'C',
+      playedKey: 'C',
+      capo: 0,
+      transposeSteps: 0,
+      displayShift: 0,
+      headerLabel: `${data.subtitle || 'KAOG 加影神召会'} · 纯歌词版`
+    }));
+
+    const bundleLabel = `${data.title || 'KAOG纯歌词歌单'}`.replace(/\s+/g, '_');
+    const built = buildSetlistBundlePdfBytes(songConfigs, false, bundleLabel);
+
+    el.guestPdfStatus.className = 'guest-pdf-status is-ready';
+    el.guestPdfStatus.textContent = `✅ 纯歌词 PDF 已自动准备完成（共 ${built.pageCount} 首 · 无和弦 · 无需登录）！若手机未自动弹出下载，请点击下方按钮：`;
+    el.btnGuestDownloadPdf.disabled = false;
+    el.btnGuestDownloadPdf.textContent = `⬇️ 下载全套纯歌词 PDF（共 ${built.pageCount} 首 · 无和弦）`;
+
+    // Wire instant 0ms tap download (triggers native iOS Share Sheet / Save to Files on iPhone Safari!)
+    el.btnGuestDownloadPdf.addEventListener('click', async () => {
+      try {
+        await deliverPdfBytes(built.pdfBytes, built.filename);
+      } catch (err) {
+        console.error('Guest PDF deliver error:', err);
+        triggerDirectBlobDownload(built.pdfBytes, built.filename);
+      }
+    });
+
+    // Wire fallback inline pure-lyrics reader (great for WhatsApp / WeChat in-app browsers!)
+    el.guestInlineLyrics.innerHTML = data.songs.map((s, idx) => {
+      const lines = String(s.content || '').split('\n');
+      const bodyHtml = lines.map((ln) => {
+        const trimmed = ln.trim();
+        if (!trimmed) return '<div style="height:8px;"></div>';
+        if (/^\[[^\]]+\]$/.test(trimmed)) {
+          return `<div class="guest-inline-sec">${escapeHtml(trimmed.slice(1, -1).toUpperCase())}</div>`;
+        }
+        return `<div class="guest-inline-line">${escapeHtml(trimmed)}</div>`;
+      }).join('');
+      return `<div class="guest-inline-song"><h3>${idx + 1}. ${escapeHtml(s.title)}</h3>${bodyHtml}</div>`;
+    }).join('');
+    el.btnGuestReadInline.hidden = false;
+    el.btnGuestReadInline.addEventListener('click', () => {
+      const opening = el.guestInlineLyrics.hidden;
+      el.guestInlineLyrics.hidden = !opening;
+      el.btnGuestReadInline.textContent = opening ? '🔼 收起页面歌词' : '📖 直接在手机屏幕查看纯歌词';
+    });
+
+    // Auto-trigger direct PDF download immediately upon load!
+    try {
+      triggerDirectBlobDownload(built.pdfBytes, built.filename);
+    } catch {}
+  } catch (err) {
+    console.error('Guest PDF load error:', err);
+    el.guestPdfStatus.className = 'guest-pdf-status is-error';
+    el.guestPdfStatus.textContent = '加载歌单失败，请检查网络后刷新重试。';
+  }
+}
+
 async function init() {
+  // Fast-path: Zero-Login Guest Direct Lyrics-Only PDF Mode (?guestPdf=...)
+  try {
+    const guestPdfId = new URLSearchParams(window.location.search).get('guestPdf');
+    if (guestPdfId) {
+      await startGuestPdfMode(guestPdfId);
+      return;
+    }
+  } catch {}
+
   // Self-healing guard: if browser served an older cached index.html alongside fresh app.js,
   // automatically fetch fresh HTML once (preserving query params like ?date= or ?jointEvent=)
   if (
@@ -6894,22 +7273,24 @@ async function init() {
     !el.deptPillMs ||
     !el.btnAuthChangeLang ||
     !el.langDropdownMenu ||
+    !el.shareTypeModal ||
+    !el.guestPdfGate ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v39') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v39', '1');
+      if (sessionStorage.getItem('wc_html_heal_v40') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v40', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=39`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=40`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v39'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v40'); } catch {}
   }
 
   capturePendingUrlParams();
