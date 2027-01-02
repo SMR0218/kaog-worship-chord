@@ -140,6 +140,7 @@ export function subscribeSongs(onUpdate, onError) {
 
 export function getSetlistDocIdForSection(section) {
   if (section === 'English') return 'setlist_English';
+  if (section === 'Malay') return 'setlist_Malay';
   if (section === 'Tamil') return 'setlist_Tamil';
   return 'setlist'; // Chinese (and legacy compatibility)
 }
@@ -322,7 +323,7 @@ export function subscribeAllApprovedEditors(onUpdate) {
 // --- Cloud CRUD (Strict schema compliance with firestore.rules) ---
 
 export async function saveSongToCloud(song, userLabel) {
-  const validSections = new Set(['Chinese', 'English', 'Tamil', 'Joint']);
+  const validSections = new Set(['Chinese', 'English', 'Malay', 'Tamil', 'Joint']);
   const section = validSections.has(song.section) ? song.section : 'Chinese';
   const payload = {
     title: String(song.title || '').trim().slice(0, 120),
@@ -441,12 +442,12 @@ export function subscribeSundaySetlists(onUpdate, onError) {
   return onSnapshot(
     collection(db, 'sundaySetlists'),
     (snap) => {
-      const bySection = { Chinese: {}, English: {}, Tamil: {} };
+      const bySection = { Chinese: {}, English: {}, Malay: {}, Tamil: {} };
       snap.forEach((d) => {
         const data = d.data();
         const sec = data.section;
         const date = data.date;
-        if (!['Chinese', 'English', 'Tamil'].includes(sec) || !date) return;
+        if (!['Chinese', 'English', 'Malay', 'Tamil'].includes(sec) || !date) return;
         bySection[sec][date] = {
           id: d.id,
           section: sec,
@@ -482,7 +483,7 @@ export async function saveSundaySetlistForDateToCloud(
   },
   userEmail
 ) {
-  const validSec = ['Chinese', 'English', 'Tamil'].includes(section) ? section : 'Chinese';
+  const validSec = ['Chinese', 'English', 'Malay', 'Tamil'].includes(section) ? section : 'Chinese';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     throw new Error('Invalid date format (expected YYYY-MM-DD)');
   }
@@ -538,7 +539,7 @@ export function subscribeJointEvents(onUpdate, onError) {
           id: d.id,
           title: data.title || '',
           date: data.date || '',
-          sections: Array.isArray(data.sections) ? data.sections : ['Chinese', 'English', 'Tamil'],
+          sections: Array.isArray(data.sections) ? data.sections : ['Chinese', 'English', 'Malay', 'Tamil'],
           songIds: Array.isArray(data.songIds) ? data.songIds : [],
           eventKeys: data.eventKeys && typeof data.eventKeys === 'object' ? data.eventKeys : {},
           cueNotes: data.cueNotes && typeof data.cueNotes === 'object' ? data.cueNotes : {},
@@ -589,7 +590,7 @@ export async function saveJointEventToCloud(evt, userLabel, { isDesignatedLeader
     return;
   }
 
-  const cleanSections = (evt.sections || ['Chinese', 'English', 'Tamil']).slice(0, 10);
+  const cleanSections = (evt.sections || ['Chinese', 'English', 'Malay', 'Tamil']).slice(0, 10);
   const payload = {
     ...mutablePayload,
     title: String(evt.title || 'KAOG 联合敬拜').trim().slice(0, 120),
@@ -780,7 +781,7 @@ export async function adminSetEditorRole(editorDoc, role, leaderSection = '') {
     role === 'joint_director' ? 'joint_director' :
     role === 'section_leader' ? 'section_leader' :
     'editor';
-  const validSec = validRole === 'section_leader' && ['Chinese', 'English', 'Tamil'].includes(leaderSection)
+  const validSec = validRole === 'section_leader' && ['Chinese', 'English', 'Malay', 'Tamil'].includes(leaderSection)
     ? leaderSection
     : '';
   await setDoc(doc(db, 'approvedEditors', editorDoc.uid), {
@@ -830,14 +831,25 @@ export function formatSectionLabel(section, otherSection = '', lang = 'zh') {
   if (lang === 'en') {
     if (section === 'Chinese') return 'Chinese';
     if (section === 'English') return 'English';
+    if (section === 'Malay') return 'BM / Malay';
     if (section === 'Tamil') return 'Tamil';
     if (section === 'Joint') return 'Joint';
     if (section === 'Others') return otherSection ? `Others: ${otherSection}` : 'Others';
     return section || 'N/A';
   }
+  if (lang === 'ms') {
+    if (section === 'Chinese') return 'Bahagian Cina';
+    if (section === 'English') return 'Bahagian Inggeris';
+    if (section === 'Malay') return 'Bahasa Malaysia';
+    if (section === 'Tamil') return 'Bahagian Tamil';
+    if (section === 'Joint') return 'Gabungan';
+    if (section === 'Others') return otherSection ? `Lain-lain: ${otherSection}` : 'Lain-lain';
+    return section || '-';
+  }
   if (lang === 'ta') {
     if (section === 'Chinese') return 'சீனப் பிரிவு';
     if (section === 'English') return 'ஆங்கிலம்';
+    if (section === 'Malay') return 'மலாய்';
     if (section === 'Tamil') return 'தமிழ்';
     if (section === 'Joint') return 'இணைந்த';
     if (section === 'Others') return otherSection ? `மற்றவை: ${otherSection}` : 'மற்றவை';
@@ -845,6 +857,7 @@ export function formatSectionLabel(section, otherSection = '', lang = 'zh') {
   }
   if (section === 'Chinese') return '中文部';
   if (section === 'English') return '英文部';
+  if (section === 'Malay') return '马来文部';
   if (section === 'Tamil') return '淡米尔部';
   if (section === 'Joint') return '联合专用';
   if (section === 'Others') return otherSection ? `其他: ${otherSection}` : '其他';
