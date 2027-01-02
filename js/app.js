@@ -609,7 +609,10 @@ const el = {
   btnThemeMode: document.getElementById('btn-theme-mode'),
   btnChordColor: document.getElementById('btn-chord-color'),
   btnDownloadPdf: document.getElementById('btn-download-pdf'),
+  langSwitcherPanel: document.getElementById('lang-switcher-panel'),
   btnLangToggle: document.getElementById('btn-lang-toggle'),
+  langToggleLabel: document.getElementById('lang-toggle-label'),
+  langDropdownMenu: document.getElementById('lang-dropdown-menu'),
   btnOpenInspect: document.getElementById('btn-open-inspect'),
   btnOpenAdmin: document.getElementById('btn-open-admin'),
   adminHeaderLabel: document.getElementById('admin-header-label'),
@@ -3412,7 +3415,17 @@ function applyUiPreferences() {
   el.adminManageLabel.textContent = tr('adminManageBtn');
   el.adminHeaderLabel.textContent = tr('adminHeaderBtn');
   el.btnDownloadPdf.textContent = tr('pdfBtn');
-  el.btnLangToggle.textContent = tr('langSwitch');
+  const currentLangShort = { zh: '中文', en: 'EN', ms: 'BM', ta: 'தமிழ்' };
+  if (el.langToggleLabel) {
+    el.langToggleLabel.textContent = currentLangShort[state.ui.lang] || '中文';
+  }
+  if (el.langDropdownMenu) {
+    el.langDropdownMenu.querySelectorAll('.lang-option-btn').forEach((optBtn) => {
+      const isActive = optBtn.dataset.lang === state.ui.lang;
+      optBtn.classList.toggle('active', isActive);
+      optBtn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+  }
   el.btnStageFocus.textContent = tr('focusBtn');
   el.btnExitFocus.textContent = tr('exitFocusBtn');
   el.btnTransposeDown.textContent = tr('transposeDown');
@@ -5239,23 +5252,53 @@ function bindEvents() {
     });
   }
 
-  el.btnLangToggle.addEventListener('click', () => {
-    const order = ['zh', 'en', 'ms', 'ta'];
-    const nextIdx = (order.indexOf(state.ui.lang) + 1) % order.length;
-    state.ui.lang = order[nextIdx];
-    if (!state.inspectMode.active) {
-      safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
+  function setLangMenuOpen(open) {
+    if (!el.langSwitcherPanel || !el.btnLangToggle || !el.langDropdownMenu) return;
+    if (open) {
+      // Prevent left-edge clipping on mobile/tablet when header wraps
+      const rect = el.btnLangToggle.getBoundingClientRect();
+      el.langDropdownMenu.classList.toggle('align-left', rect.right < 225);
     }
-    saveUiPrefs();
-    applySingleLanguageToGates();
-    renderAll();
-    const labelMap = {
-      zh: '已切换为简体中文',
-      en: 'Switched to English',
-      ms: 'Ditukar ke Bahasa Malaysia',
-      ta: 'தமிழுக்கு மாற்றப்பட்டது'
-    };
-    showToast(labelMap[state.ui.lang]);
+    el.langSwitcherPanel.classList.toggle('expanded', open);
+    el.btnLangToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  el.btnLangToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = el.langSwitcherPanel?.classList.contains('expanded');
+    setLangMenuOpen(!isOpen);
+  });
+
+  if (el.langDropdownMenu) {
+    el.langDropdownMenu.querySelectorAll('.lang-option-btn').forEach((optBtn) => {
+      optBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const chosen = optBtn.dataset.lang;
+        if (!['zh', 'en', 'ms', 'ta'].includes(chosen)) return;
+        setLangMenuOpen(false);
+        if (state.ui.lang === chosen) return;
+        state.ui.lang = chosen;
+        if (!state.inspectMode.active) {
+          safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
+        }
+        saveUiPrefs();
+        applySingleLanguageToGates();
+        renderAll();
+        const labelMap = {
+          zh: '已切换为简体中文',
+          en: 'Switched to English',
+          ms: 'Ditukar ke Bahasa Malaysia',
+          ta: 'தமிழுக்கு மாற்றப்பட்டது'
+        };
+        showToast(labelMap[chosen]);
+      });
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (el.langSwitcherPanel?.classList.contains('expanded') && !el.langSwitcherPanel.contains(e.target)) {
+      setLangMenuOpen(false);
+    }
   });
 
   // Dedicated Joint Worship Portal Enter (with minimalist glow logo intro!) / Exit (with role-restricted delete+backup!)
@@ -6787,7 +6830,10 @@ function bindEvents() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (e.key === 'Escape') {
-      if (!el.chordDiagramModal.hidden) closeChordDiagramModal();
+      if (el.langSwitcherPanel?.classList.contains('expanded')) {
+        el.langSwitcherPanel.classList.remove('expanded');
+        el.btnLangToggle?.setAttribute('aria-expanded', 'false');
+      } else if (!el.chordDiagramModal.hidden) closeChordDiagramModal();
       else if (!el.inspectModeModal.hidden) closeInspectModeModal();
       else if (!el.pasteSetlistModal.hidden) closePasteSetlistModal();
       else if (!el.servingRoleModal.hidden) closeServingRoleModal();
@@ -6847,22 +6893,23 @@ async function init() {
     !el.btnChooseMs ||
     !el.deptPillMs ||
     !el.btnAuthChangeLang ||
+    !el.langDropdownMenu ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v38') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v38', '1');
+      if (sessionStorage.getItem('wc_html_heal_v39') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v39', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=38`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=39`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v38'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v39'); } catch {}
   }
 
   capturePendingUrlParams();
