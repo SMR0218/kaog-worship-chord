@@ -1304,6 +1304,10 @@ body.stage-focus .transpose-bar {
   transition: border-color 0.15s, background 0.15s;
 }
 
+.section-choice.section-choice-full {
+  grid-column: 1 / -1;
+}
+
 .section-choice:has(input:checked) {
   border-color: #fde047;
   background: rgba(253, 224, 71, 0.14);
@@ -1728,9 +1732,18 @@ body.day-mode .yt-badge {
   }
 }
 
-/* 3-Language Choice Grid */
+/* 3/4-Language Choice Grid */
 .lang-choice-grid.lang-choice-3 {
   grid-template-columns: repeat(3, 1fr);
+}
+
+.lang-choice-grid.lang-choice-4 {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.lang-choice-grid.lang-choice-4 .lang-choice-main {
+  font-size: 17px;
 }
 
 /* Dedicated Joint Worship Portal & Distinct Joint Mode Styling */
@@ -1902,22 +1915,24 @@ body.day-mode .btn-exit-joint {
 
 /* Department Filter Pills inside Joint Worship Library */
 .joint-dept-filter {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
 .dept-pill {
+  flex: 1 1 auto;
   background: var(--bg-stage);
   border: 1px solid var(--border);
   color: var(--text-secondary);
   border-radius: 7px;
-  padding: 6px 2px;
+  padding: 6px 7px;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
   text-align: center;
+  white-space: nowrap;
 }
 
 .dept-pill.active {
