@@ -157,7 +157,19 @@ export const I18N = {
     secLangZh: '仅中文',
     secLangEn: '仅英文',
     secLangMs: '仅马来文',
-    secLangTa: '仅淡米尔'
+    secLangTa: '仅淡米尔',
+    shareTypeModalTitle: '📱 选择分享二维码类型',
+    shareTypeModalDesc: '请选择要生成给「乐手/伴唱」还是「访客/会众」扫码的二维码：',
+    shareTypeMusicianTitle: '🎸 乐手 / 伴唱专用二维码',
+    shareTypeMusicianSub: '扫码登录 Google 进入歌单，实时同步主日定调、选择服侍岗位与看和弦谱',
+    shareTypeGuestTitle: '🎁 访客 / 会众专用二维码（免登录）',
+    shareTypeGuestSub: '特别嘉宾与会众无需登录，扫码直接下载本场全部诗歌的「纯歌词版 PDF」（无和弦）',
+    guestQrTitle: '🎁 访客免登录纯歌词 PDF 二维码',
+    guestQrDesc: '特别嘉宾与会众无需登录 Google，扫码即可直接下载本场全部诗歌的「纯歌词版 PDF」（无和弦）：',
+    guestQrEmpty: '当前歌单还没有歌曲，请先添加歌曲后再生成访客二维码',
+    guestQrNeedLeader: '领唱尚未生成本场访客二维码，请先让领唱点击一次发布',
+    keySyncedToastPrefix: '📢 领唱已更新主日定调：',
+    keySyncedToastSuffix: '（已自动同步）'
   },
   en: {
     brandChinese: 'KAOG Chinese',
@@ -314,7 +326,19 @@ export const I18N = {
     secLangZh: 'Chinese Only',
     secLangEn: 'English Only',
     secLangMs: 'BM Only',
-    secLangTa: 'Tamil Only'
+    secLangTa: 'Tamil Only',
+    shareTypeModalTitle: '📱 Choose QR Code Type',
+    shareTypeModalDesc: 'Select whether this QR code is for Worship Team Musicians or Guests / Congregation:',
+    shareTypeMusicianTitle: '🎸 Musicians & Vocals QR',
+    shareTypeMusicianSub: 'Sign in with Google to open the live setlist, auto-sync broadcast keys, roles & chords',
+    shareTypeGuestTitle: '🎁 Guest / Congregation QR (No Login)',
+    shareTypeGuestSub: 'No sign-in needed — scan to directly download the full Lyrics-Only PDF (no chords)',
+    guestQrTitle: '🎁 Guest No-Login Lyrics PDF QR',
+    guestQrDesc: 'Special guests & congregation scan to download the full Lyrics-Only PDF directly (no Google login, no chords):',
+    guestQrEmpty: 'This setlist is empty. Add songs first before generating a Guest QR.',
+    guestQrNeedLeader: 'The Worship Leader has not published the Guest Lyrics QR yet.',
+    keySyncedToastPrefix: '📢 Worship Leader updated Sunday Key: ',
+    keySyncedToastSuffix: ' (Auto-Synced)'
   },
   ms: {
     brandChinese: 'KAOG Bahagian Cina',
@@ -471,7 +495,19 @@ export const I18N = {
     secLangZh: 'Cina Sahaja',
     secLangEn: 'Inggeris Sahaja',
     secLangMs: 'BM Sahaja',
-    secLangTa: 'Tamil Sahaja'
+    secLangTa: 'Tamil Sahaja',
+    shareTypeModalTitle: '📱 Pilih Jenis Kod QR',
+    shareTypeModalDesc: 'Pilih sama ada kod QR ini untuk Pasukan Muzik atau Tetamu / Jemaat:',
+    shareTypeMusicianTitle: '🎸 QR Pemuzik & Penyanyi',
+    shareTypeMusicianSub: 'Log masuk Google untuk senarai lagu, penyelarasan nada langsung, peranan & kord',
+    shareTypeGuestTitle: '🎁 QR Tetamu / Jemaat (Tanpa Log Masuk)',
+    shareTypeGuestSub: 'Tiada log masuk diperlukan — imbas untuk terus muat turun PDF Lirik Sahaja (tiada kord)',
+    guestQrTitle: '🎁 QR PDF Lirik Tetamu (Tanpa Log Masuk)',
+    guestQrDesc: 'Tetamu khas & jemaat boleh imbas untuk terus memuat turun PDF Lirik Sahaja (tiada kord · tanpa log masuk):',
+    guestQrEmpty: 'Senarai lagu masih kosong. Tambah lagu dahulu sebelum menjana QR Tetamu.',
+    guestQrNeedLeader: 'Pemimpin Pujian belum menerbitkan QR Lirik Tetamu untuk senarai ini.',
+    keySyncedToastPrefix: '📢 Pemimpin Pujian mengemas kini Nada Ahad: ',
+    keySyncedToastSuffix: ' (Diselaraskan)'
   },
   ta: {
     brandChinese: 'KAOG சீனப் பிரிவு',
@@ -628,7 +664,19 @@ export const I18N = {
     secLangZh: 'சீனம் மட்டும்',
     secLangEn: 'ஆங்கிலம் மட்டும்',
     secLangMs: 'மலாய் மட்டும்',
-    secLangTa: 'தமிழ் மட்டும்'
+    secLangTa: 'தமிழ் மட்டும்',
+    shareTypeModalTitle: '📱 QR குறியீடு வகையைத் தேர்ந்தெடு',
+    shareTypeModalDesc: 'இந்த QR இசைக் குழுவிற்கா அல்லது விருந்தினர் / சபையாருக்கா எனத் தேர்ந்தெடுக்கவும்:',
+    shareTypeMusicianTitle: '🎸 இசைக்கலைஞர் & பாடகர் QR',
+    shareTypeMusicianSub: 'Google உள்நுழைவுடன் பாடல் பட்டியல், நேரடி சுருதி ஒத்திசைவு, பணி & கார்ட்ஸ்',
+    shareTypeGuestTitle: '🎁 விருந்தினர் / சபையார் QR (உள்நுழைவு இன்றி)',
+    shareTypeGuestSub: 'உள்நுழைவு தேவையில்லை — ஸ்கேன் செய்து கார்ட்ஸ் இல்லாத பாடல் வரிகள் PDF நேரடியாக பதிவிறக்கலாம்',
+    guestQrTitle: '🎁 விருந்தினர் பாடல் வரிகள் PDF QR',
+    guestQrDesc: 'விருந்தினர்கள் Google உள்நுழைவு இன்றி ஸ்கேன் செய்து முழு பாடல் வரிகள் PDF பதிவிறக்கலாம்:',
+    guestQrEmpty: 'பாடல் பட்டியல் காலியாக உள்ளது. முதலில் பாடல்களைச் சேர்க்கவும்.',
+    guestQrNeedLeader: 'ஆராதனை தலைவர் இன்னும் விருந்தினர் QR வெளியிடவில்லை.',
+    keySyncedToastPrefix: '📢 ஆராதனை தலைவர் சுருதியை மாற்றினார்: ',
+    keySyncedToastSuffix: ' (தானாக ஒத்திசைக்கப்பட்டது)'
   }
 };
 
