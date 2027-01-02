@@ -3128,6 +3128,135 @@ body.day-mode .inspect-quick-select {
   font-weight: 600;
 }
 
+/* --- 12. Prominent Focus Mode Trigger + Scroll-Up-Only Corner Exit Pill + 2-Step Download Selection --- */
+.btn-focus-pill {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  color: #34d399;
+  font-weight: 800;
+}
+
+body.day-mode .btn-focus-pill {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #047857;
+}
+
+/* Scroll-Up-Only Corner Exit Focus Button (NEVER permanently blocking the sheet!) */
+.exit-focus-btn {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 16px;
+  z-index: 95;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  touch-action: manipulation;
+  opacity: 0;
+  transform: translateY(-16px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+body.day-mode .exit-focus-btn {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: #0284c7;
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.exit-focus-btn.reveal-exit {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+/* 2-Step Select-Then-Confirm Download Options */
+.pdf-option-card {
+  position: relative;
+}
+
+.dl-check-badge {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: transparent;
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.pdf-option-card.selected,
+.btn-dl-choice.selected {
+  border-color: var(--accent) !important;
+  background: rgba(56, 189, 248, 0.16) !important;
+  box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.35);
+}
+
+body.day-mode .pdf-option-card.selected,
+body.day-mode .btn-dl-choice.selected {
+  background: #e0f2fe !important;
+  border-color: #0284c7 !important;
+  color: #0369a1 !important;
+}
+
+.pdf-option-card.selected .dl-check-badge {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b0f17;
+}
+
+.btn-dl-choice {
+  background: var(--bg-stage);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: center;
+  position: relative;
+}
+
+.btn-dl-choice.selected::after {
+  content: ' ✓';
+  font-weight: 900;
+  color: var(--accent);
+}
+
+.pdf-confirm-footer {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.btn-dl-confirm {
+  flex: 1;
+  padding: 11px 16px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.btn-dl-confirm:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .roster-parse-status.ok {
   color: var(--success);
 }
