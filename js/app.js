@@ -30,7 +30,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=34';
+import { t } from './i18n.js?v=35';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -221,6 +221,7 @@ const state = {
   legacyLeaderUids: [],
   jumpLeaderTargetDate: '',
   pasteSetlistParsed: null,
+  selectedDownloadOption: '',
   songPrefs: {},
 
   // Boot Intro Lifecycle (Runs immediately during app load — NO separate loading page!)
@@ -282,6 +283,9 @@ let welcomeTimers = [];
 let welcomeCounterRaf = null;
 let welcomeOnEnterCallback = null;
 let welcomeReadyToEnter = false;
+let focusExitHideTimer = null;
+let focusLastScrollTop = 0;
+let focusTouchStartY = null;
 
 function isRealAdmin() {
   return Boolean(state.isAdmin);
@@ -648,6 +652,8 @@ const el = {
   btnProjSinglePptx: document.getElementById('btn-proj-single-pptx'),
   btnProjSetlistTxt: document.getElementById('btn-proj-setlist-txt'),
   btnProjSetlistPptx: document.getElementById('btn-proj-setlist-pptx'),
+  btnCancelPdfModal: document.getElementById('btn-cancel-pdf-modal'),
+  btnConfirmDownload: document.getElementById('btn-confirm-download'),
 
   reqEditModal: document.getElementById('request-edit-modal'),
   btnCloseReqModal: document.getElementById('btn-close-req-modal'),
@@ -4216,7 +4222,55 @@ function closeEventShareModal() {
   el.eventShareModal.hidden = true;
 }
 
-// Modal: Single Song PDF & Full Setlist / Event Bundle PDF
+function hideFocusExitButton() {
+  clearTimeout(focusExitHideTimer);
+  focusExitHideTimer = null;
+  if (el.btnExitFocus) {
+    el.btnExitFocus.classList.remove('reveal-exit');
+  }
+}
+
+function revealFocusExitButton() {
+  if (!state.ui.stageFocus || !el.btnExitFocus) return;
+  el.btnExitFocus.hidden = false;
+  el.btnExitFocus.classList.add('reveal-exit');
+  clearTimeout(focusExitHideTimer);
+  focusExitHideTimer = setTimeout(() => {
+    hideFocusExitButton();
+  }, 4000);
+}
+
+function getDownloadOptionLabel(optKey) {
+  switch (optKey) {
+    case 'pdf-with-key': return tr('pdfWithKeyTitle');
+    case 'pdf-lyrics-only': return tr('pdfLyricsOnlyTitle');
+    case 'bundle-with-key': return tr('pdfBundleWithKey');
+    case 'bundle-lyrics-only': return tr('pdfBundleLyricsOnly');
+    case 'proj-single-txt': return tr('projSingleTxt');
+    case 'proj-single-pptx': return tr('projSinglePptx');
+    case 'proj-setlist-txt': return tr('projSetlistTxt');
+    case 'proj-setlist-pptx': return tr('projSetlistPptx');
+    default: return '';
+  }
+}
+
+function selectDownloadOption(optKey) {
+  state.selectedDownloadOption = optKey || '';
+  el.pdfModal.querySelectorAll('.dl-selectable').forEach((btn) => {
+    const isSel = btn.dataset.dlOption === state.selectedDownloadOption;
+    btn.classList.toggle('selected', isSel);
+    btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+  });
+  if (!state.selectedDownloadOption) {
+    el.btnConfirmDownload.disabled = true;
+    el.btnConfirmDownload.textContent = tr('downloadPickFirst');
+  } else {
+    el.btnConfirmDownload.disabled = false;
+    el.btnConfirmDownload.textContent = `${tr('downloadConfirmPrefix')}（${getDownloadOptionLabel(state.selectedDownloadOption)}）`;
+  }
+}
+
+// Modal: Single Song PDF & Full Setlist / Event Bundle PDF (2-Step: Select First -> Confirm Download!)
 function openPdfModal() {
   const song = getCurrentSong();
   if (!song) return;
@@ -4226,8 +4280,8 @@ function openPdfModal() {
 
   el.pdfModalTitle.textContent = tr('pdfModalTitle');
   el.pdfModalDesc.textContent = isEn
-    ? `"${displayTitle}" — Single-page A4 with KAOG watermark:`
-    : `《${displayTitle}》— 选择导出版本（单页 A4 靠左大字 · 底部含 KAOG 加影神召会水印）：`;
+    ? `"${displayTitle}" — Select a format first, then tap Download below:`
+    : `《${displayTitle}》— 请先点选要导出的版本，确认后再点最下方「下载」：`;
   el.pdfOptKeyTitle.textContent = tr('pdfWithKeyTitle');
   el.pdfOptKeySub.textContent = keys.capo > 0
     ? (isEn ? `Key ${keys.soundingKey} · Capo ${keys.capo} (Play ${keys.playedKey}) · 1 A4 Page` : `当前音高 ${keys.soundingKey} · Capo ${keys.capo} 弹 ${keys.playedKey} 调 · 单页 A4`)
@@ -4247,11 +4301,15 @@ function openPdfModal() {
   el.btnProjSetlistTxt.textContent = tr('projSetlistTxt');
   el.btnProjSetlistPptx.textContent = tr('projSetlistPptx');
   el.projSetlistRow.hidden = setlistSongs.length === 0;
+  el.btnCancelPdfModal.textContent = tr('cancelBtn');
 
+  // Always reset selection on open so an accidental tap never triggers a download!
+  selectDownloadOption('');
   el.pdfModal.hidden = false;
 }
 
 function closePdfModal() {
+  state.selectedDownloadOption = '';
   el.pdfModal.hidden = true;
 }
 
@@ -6290,59 +6348,123 @@ function bindEvents() {
 
   el.btnDownloadPdf.addEventListener('click', openPdfModal);
   el.btnClosePdfModal.addEventListener('click', closePdfModal);
+  el.btnCancelPdfModal.addEventListener('click', closePdfModal);
   el.pdfModal.addEventListener('click', (e) => {
     if (e.target === el.pdfModal) closePdfModal();
   });
-  el.btnPdfWithKey.addEventListener('click', () => triggerPdfDownload(true));
-  el.btnPdfLyricsOnly.addEventListener('click', () => triggerPdfDownload(false));
-  el.btnPdfBundleKey.addEventListener('click', () => triggerSetlistBundlePdf(true));
-  el.btnPdfBundleLyrics.addEventListener('click', () => triggerSetlistBundlePdf(false));
 
-  // Projection Lyrics Exports (ProPresenter .txt & PowerPoint .pptx)
-  el.btnProjSingleTxt.addEventListener('click', () => {
-    const song = getCurrentSong();
-    if (!song) return;
-    exportProPresenterTxt([song], getDisplaySongTitle(song));
-    closePdfModal();
-    showToast(state.ui.lang === 'en' ? 'Exported ProPresenter (.txt)' : `已导出 ProPresenter 歌词：${getDisplaySongTitle(song)}`);
-  });
-  el.btnProjSinglePptx.addEventListener('click', () => {
-    const song = getCurrentSong();
-    if (!song) return;
-    exportProjectionPptx([song], getDisplaySongTitle(song));
-    closePdfModal();
-    showToast(state.ui.lang === 'en' ? 'Exported PowerPoint (.pptx)' : `已导出 PowerPoint 投影：${getDisplaySongTitle(song)}`);
-  });
-  el.btnProjSetlistTxt.addEventListener('click', () => {
-    const list = getOrderedSetlistSongs();
-    if (list.length === 0) return;
-    const base = state.mode === 'joint'
-      ? `KAOG联合敬拜-${getActiveJointEvent()?.title || 'Setlist'}`
-      : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
-    exportProPresenterTxt(list, base);
-    closePdfModal();
-    showToast(state.ui.lang === 'en' ? `Exported ${list.length} songs to ProPresenter (.txt)` : `已导出整份歌单（${list.length}首）ProPresenter .txt`);
-  });
-  el.btnProjSetlistPptx.addEventListener('click', () => {
-    const list = getOrderedSetlistSongs();
-    if (list.length === 0) return;
-    const base = state.mode === 'joint'
-      ? `KAOG联合敬拜-${getActiveJointEvent()?.title || 'Setlist'}`
-      : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
-    exportProjectionPptx(list, base);
-    closePdfModal();
-    showToast(state.ui.lang === 'en' ? `Exported ${list.length} songs to PowerPoint (.pptx)` : `已导出整份歌单（${list.length}首）PowerPoint 投影 .pptx`);
+  // 2-Step Download: Clicking any option card ONLY selects it (zero accidental downloads!)
+  el.pdfModal.querySelectorAll('.dl-selectable').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const optKey = btn.dataset.dlOption || '';
+      selectDownloadOption(optKey);
+    });
   });
 
+  // Explicit Bottom "Confirm Download" Button triggers the actual file export!
+  el.btnConfirmDownload.addEventListener('click', async () => {
+    const choice = state.selectedDownloadOption;
+    if (!choice) return;
+    if (choice === 'pdf-with-key') {
+      await triggerPdfDownload(true);
+    } else if (choice === 'pdf-lyrics-only') {
+      await triggerPdfDownload(false);
+    } else if (choice === 'bundle-with-key') {
+      await triggerSetlistBundlePdf(true);
+    } else if (choice === 'bundle-lyrics-only') {
+      await triggerSetlistBundlePdf(false);
+    } else if (choice === 'proj-single-txt') {
+      const song = getCurrentSong();
+      if (!song) return;
+      exportProPresenterTxt([song], getDisplaySongTitle(song));
+      closePdfModal();
+      showToast(state.ui.lang === 'en' ? 'Exported ProPresenter (.txt)' : `已导出 ProPresenter 歌词：${getDisplaySongTitle(song)}`);
+    } else if (choice === 'proj-single-pptx') {
+      const song = getCurrentSong();
+      if (!song) return;
+      exportProjectionPptx([song], getDisplaySongTitle(song));
+      closePdfModal();
+      showToast(state.ui.lang === 'en' ? 'Exported PowerPoint (.pptx)' : `已导出 PowerPoint 投影：${getDisplaySongTitle(song)}`);
+    } else if (choice === 'proj-setlist-txt') {
+      const list = getOrderedSetlistSongs();
+      if (list.length === 0) return;
+      const base = state.mode === 'joint'
+        ? `KAOG联合敬拜-${getActiveJointEvent()?.title || 'Setlist'}`
+        : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
+      exportProPresenterTxt(list, base);
+      closePdfModal();
+      showToast(state.ui.lang === 'en' ? `Exported ${list.length} songs to ProPresenter (.txt)` : `已导出整份歌单（${list.length}首）ProPresenter .txt`);
+    } else if (choice === 'proj-setlist-pptx') {
+      const list = getOrderedSetlistSongs();
+      if (list.length === 0) return;
+      const base = state.mode === 'joint'
+        ? `KAOG联合敬拜-${getActiveJointEvent()?.title || 'Setlist'}`
+        : `${getBrandTitleForCurrentContext()}-${state.selectedSundayDate}`;
+      exportProjectionPptx(list, base);
+      closePdfModal();
+      showToast(state.ui.lang === 'en' ? `Exported ${list.length} songs to PowerPoint (.pptx)` : `已导出整份歌单（${list.length}首）PowerPoint 投影 .pptx`);
+    }
+  });
+
+  // Focus Mode: Enter clean (exit button starts hidden!), reveal exit button ONLY when scrolling UP!
   el.btnStageFocus.addEventListener('click', () => {
     state.ui.stageFocus = true;
+    focusLastScrollTop = el.sheetViewport.scrollTop;
+    hideFocusExitButton();
     applyUiPreferences();
+    showToast(tr('focusEnterToast'));
   });
 
   el.btnExitFocus.addEventListener('click', () => {
     state.ui.stageFocus = false;
+    hideFocusExitButton();
     applyUiPreferences();
   });
+
+  // Scroll-Up Detection for Focus Mode Corner Exit Button (Mobile Touch + Desktop Mouse/Trackpad + Short Songs!)
+  el.sheetViewport.addEventListener('scroll', () => {
+    if (!state.ui.stageFocus) return;
+    const cur = el.sheetViewport.scrollTop;
+    if (cur < focusLastScrollTop - 6) {
+      revealFocusExitButton();
+    } else if (cur > focusLastScrollTop + 10) {
+      hideFocusExitButton();
+    }
+    focusLastScrollTop = cur;
+  }, { passive: true });
+
+  el.sheetViewport.addEventListener('wheel', (e) => {
+    if (!state.ui.stageFocus) return;
+    if (e.deltaY < -8) {
+      revealFocusExitButton();
+    } else if (e.deltaY > 12) {
+      hideFocusExitButton();
+    }
+  }, { passive: true });
+
+  el.sheetViewport.addEventListener('touchstart', (e) => {
+    if (!state.ui.stageFocus || !e.touches || e.touches.length === 0) return;
+    focusTouchStartY = e.touches[0].clientY;
+  }, { passive: true });
+
+  el.sheetViewport.addEventListener('touchmove', (e) => {
+    if (!state.ui.stageFocus || focusTouchStartY === null || !e.touches || e.touches.length === 0) return;
+    const dy = e.touches[0].clientY - focusTouchStartY;
+    const isShortNonScrollable = el.sheetViewport.scrollHeight <= el.sheetViewport.clientHeight + 8;
+    if (dy > 26) {
+      // Pulling downward (scrolling up toward top) -> pop out top-right Exit Focus pill!
+      revealFocusExitButton();
+    } else if (dy < -42 && isShortNonScrollable) {
+      // On short single-screen songs where page cannot scroll, upward swipe also pops out Exit pill so user is never stuck!
+      revealFocusExitButton();
+    } else if (dy < -24 && !isShortNonScrollable) {
+      hideFocusExitButton();
+    }
+  }, { passive: true });
+
+  el.sheetViewport.addEventListener('touchend', () => {
+    focusTouchStartY = null;
+  }, { passive: true });
 
   el.btnPrevSong.addEventListener('click', () => navigateSong(-1));
   el.btnNextSong.addEventListener('click', () => navigateSong(1));
@@ -6441,6 +6563,7 @@ function bindEvents() {
       else if (!el.songModal.hidden) closeSongModal();
       else if (state.ui.stageFocus) {
         state.ui.stageFocus = false;
+        hideFocusExitButton();
         applyUiPreferences();
       }
     } else if (e.key === 'ArrowLeft') {
@@ -6477,22 +6600,23 @@ async function init() {
     !el.servingRoleModal ||
     !el.sundayRosterModal ||
     !el.welcomeFooterCopy ||
+    !el.btnConfirmDownload ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v34') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v34', '1');
+      if (sessionStorage.getItem('wc_html_heal_v35') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v35', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=34`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=35`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v34'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v35'); } catch {}
   }
 
   capturePendingUrlParams();
