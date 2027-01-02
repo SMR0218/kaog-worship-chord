@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=36" />
+  <link rel="stylesheet" href="./styles.css?v=37" />
 </head>
 <body class="chord-yellow">
   <!-- Codegrid / Realevate-Inspired Boot Intro (Plays IMMEDIATELY during app load — replaces separate loading screen!) -->
@@ -117,13 +117,13 @@
     </div>
   </div>
 
-  <!-- Post-Login Language Choice Gate (Chinese | English | Tamil) -->
+  <!-- Post-Login Language Choice Gate (Chinese | English | Bahasa Malaysia | Tamil) -->
   <div id="lang-gate" class="auth-gate" hidden>
     <div class="auth-card">
       <img src="./logo.png?v=23" alt="KAOG" class="auth-logo auth-logo-sm" />
       <h1 class="auth-title">选择语言 / Choose Language</h1>
       <div class="auth-sub">选择后界面将只显示您选择的语言</div>
-      <div class="lang-choice-grid lang-choice-3">
+      <div class="lang-choice-grid lang-choice-4">
         <button type="button" id="btn-choose-zh" class="lang-choice-card">
           <div class="lang-choice-main">中文</div>
           <div class="lang-choice-sub">简体中文</div>
@@ -131,6 +131,10 @@
         <button type="button" id="btn-choose-en" class="lang-choice-card">
           <div class="lang-choice-main">English</div>
           <div class="lang-choice-sub">English</div>
+        </button>
+        <button type="button" id="btn-choose-ms" class="lang-choice-card">
+          <div class="lang-choice-main">Bahasa Malaysia</div>
+          <div class="lang-choice-sub">Malay / BM</div>
         </button>
         <button type="button" id="btn-choose-ta" class="lang-choice-card">
           <div class="lang-choice-main">தமிழ்</div>
@@ -166,10 +170,14 @@
               <span id="sec-opt-english">英文部</span>
             </label>
             <label class="section-choice">
+              <input type="radio" name="profileSection" value="Malay" required />
+              <span id="sec-opt-malay">马来文部</span>
+            </label>
+            <label class="section-choice">
               <input type="radio" name="profileSection" value="Tamil" required />
               <span id="sec-opt-tamil">淡米尔部</span>
             </label>
-            <label class="section-choice">
+            <label class="section-choice section-choice-full">
               <input type="radio" name="profileSection" value="Others" required />
               <span id="sec-opt-others">其他</span>
             </label>
@@ -306,6 +314,7 @@
           <button type="button" class="dept-pill active" data-dept="ALL" id="dept-pill-all">全部部门</button>
           <button type="button" class="dept-pill" data-dept="Chinese" id="dept-pill-zh">中文部</button>
           <button type="button" class="dept-pill" data-dept="English" id="dept-pill-en">英文部</button>
+          <button type="button" class="dept-pill" data-dept="Malay" id="dept-pill-ms">马来文部</button>
           <button type="button" class="dept-pill" data-dept="Tamil" id="dept-pill-ta">淡米尔部</button>
         </div>
         <div class="search-wrap" id="search-wrap">
@@ -352,6 +361,7 @@
           <select id="inspect-quick-section" class="inspect-quick-select" aria-label="巡检部门">
             <option value="Chinese">中文部 (Chinese)</option>
             <option value="English">英文部 (English)</option>
+            <option value="Malay">马来文部 (BM / Malay)</option>
             <option value="Tamil">淡米尔部 (Tamil)</option>
           </select>
           <select id="inspect-quick-role" class="inspect-quick-select" aria-label="模拟身份">
@@ -530,6 +540,7 @@
             <button type="button" class="mini-btn active" data-seclang="ALL">全部语言</button>
             <button type="button" class="mini-btn" data-seclang="zh">仅中文</button>
             <button type="button" class="mini-btn" data-seclang="en">仅英文</button>
+            <button type="button" class="mini-btn" data-seclang="ms">仅马来文</button>
             <button type="button" class="mini-btn" data-seclang="ta">仅淡米尔</button>
           </div>
         </div>
@@ -619,6 +630,7 @@
           <select id="input-song-section">
             <option value="Chinese">中文部 (Chinese)</option>
             <option value="English">英文部 (English)</option>
+            <option value="Malay">马来文部 (Bahasa Malaysia)</option>
             <option value="Tamil">淡米尔部 (Tamil)</option>
             <option value="Joint">联合专用 (Joint)</option>
           </select>
@@ -855,6 +867,7 @@ G        D/F#    Em        Bm
           <div class="event-sec-checks">
             <label><input type="checkbox" name="eventSections" value="Chinese" checked /> 中文部</label>
             <label><input type="checkbox" name="eventSections" value="English" checked /> 英文部</label>
+            <label><input type="checkbox" name="eventSections" value="Malay" checked /> 马来文部</label>
             <label><input type="checkbox" name="eventSections" value="Tamil" checked /> 淡米尔部</label>
           </div>
         </div>
@@ -1104,6 +1117,7 @@ G        D/F#    Em        Bm
         <div class="form-field">
           <label for="select-inspect-section">选择要巡检的部门</label>
           <select id="select-inspect-section">
+            <option value="Malay">马来文部 (KAOG BM · 20 首马来文歌库)</option>
             <option value="English">英文部 (KAOG English · 36 首英文歌库)</option>
             <option value="Tamil">淡米尔部 (KAOG Tamil · 14 首淡米尔歌库)</option>
             <option value="Chinese">中文部 (KAOG 中文部 · 742 首中文歌库)</option>
@@ -1124,9 +1138,10 @@ G        D/F#    Em        Bm
         <div class="form-field">
           <label for="select-inspect-lang">巡检界面语言</label>
           <select id="select-inspect-lang">
-            <option value="auto">✨ 自动跟随所选部门语言（中文部→中文 / 英文部→EN / 淡米尔部→தமிழ்）</option>
+            <option value="auto">✨ 自动跟随所选部门语言（中文部→中文 / 英文部→EN / 马来文部→BM / 淡米尔部→தமிழ்）</option>
             <option value="zh">保持简体中文</option>
             <option value="en">English</option>
+            <option value="ms">Bahasa Malaysia (BM)</option>
             <option value="ta">தமிழ் (Tamil)</option>
           </select>
         </div>
@@ -1156,6 +1171,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=36"></script>
+  <script type="module" src="./js/app.js?v=37"></script>
 </body>
 </html>
