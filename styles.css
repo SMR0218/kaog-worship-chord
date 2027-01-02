@@ -3257,6 +3257,172 @@ body.day-mode .btn-dl-choice.selected {
   cursor: not-allowed;
 }
 
+/* --- 13. Smooth Collapsible Panels (Transpose Key Bar & Sidebar Tools Drawer) --- */
+.collapsible-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.collapsible-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.collapsible-trigger:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.collapsible-trigger-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.collapsible-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: var(--accent);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collapsible-summary-pill.key-summary-pill {
+  background: rgba(250, 204, 21, 0.15);
+  border-color: rgba(250, 204, 21, 0.42);
+  color: var(--chord-color);
+  max-width: 340px;
+}
+
+body.day-mode .collapsible-summary-pill.key-summary-pill {
+  background: #fef9c3;
+  border-color: #eab308;
+  color: #a16207;
+}
+
+.collapsible-chevron-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.collapsible-chevron {
+  display: inline-block;
+  font-size: 13px;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.collapsible-panel.expanded .collapsible-chevron {
+  transform: rotate(180deg);
+}
+
+/* Buttery smooth dynamic-height CSS grid accordion */
+.collapsible-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.26s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+
+.collapsible-panel.expanded > .collapsible-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.collapsible-body-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Transpose Bar Compact Styling When Collapsed vs Expanded */
+.transpose-bar.collapsible-panel {
+  padding: 0;
+  gap: 0;
+}
+
+.transpose-trigger {
+  padding: 7px 16px;
+}
+
+.transpose-body-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px;
+  transition: padding 0.24s ease;
+}
+
+.transpose-bar.expanded .transpose-body-inner {
+  padding: 4px 16px 12px;
+  border-top: 1px dashed var(--border);
+}
+
+/* Sidebar Tools Collapsible Drawer Styling */
+.sidebar-tools-drawer {
+  border-bottom: 1px solid var(--border);
+  background: rgba(56, 189, 248, 0.03);
+}
+
+.sidebar-tools-drawer .collapsible-trigger {
+  padding: 9px 12px;
+}
+
+.sidebar-tools-inner {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer-action-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  background: rgba(15, 23, 42, 0.22);
+}
+
+body.day-mode .drawer-action-stack {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+#sidebar-library-controls.empty-hidden {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .transpose-trigger {
+    padding: 7px 12px;
+  }
+  .transpose-bar.expanded .transpose-body-inner {
+    padding: 4px 12px 10px;
+  }
+}
+
 .roster-parse-status.ok {
   color: var(--success);
 }
