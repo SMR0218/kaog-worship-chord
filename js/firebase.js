@@ -1027,3 +1027,67 @@ export async function adminRestoreUser(uid) {
     kickedBy: ADMIN_EMAIL
   });
 }
+
+// --- Public Zero-PII Guest Lyrics-Only PDF Snapshots (guestSetlists/{shareId}) ---
+
+const SECTION_TAG_RE = /^\s*\[(?:intro|verse|pre-?chorus|chorus|bridge|interlude|outro|ending|tag|instrumental|rap|coda|solo|vamp|ref(?:rain)?|主歌|副歌|桥段|前奏|间奏|尾奏|预副歌|回应)[^\]]*\]\s*$/i;
+
+function stripChordsKeepSectionTags(rawContent) {
+  const lines = String(rawContent || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  for (const line of lines) {
+    if (SECTION_TAG_RE.test(line)) {
+      out.push(line.trim());
+      continue;
+    }
+    // Remove inline [Chord] tags while preserving lyrics cleanly
+    const stripped = line.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
+    if (stripped) {
+      out.push(stripped);
+    } else if (out.length > 0 && out[out.length - 1] !== '') {
+      out.push('');
+    }
+  }
+  while (out.length > 0 && out[out.length - 1] === '') out.pop();
+  return out.join('\n').slice(0, 15000);
+}
+
+export function buildGuestShareId({ kind, section, date, eventId }) {
+  if (kind === 'joint') {
+    const cleanId = String(eventId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 110);
+    return cleanId ? `joint_${cleanId}` : '';
+  }
+  const validSec = ['Chinese', 'English', 'Malay', 'Tamil'].includes(section) ? section : 'Chinese';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return '';
+  return `normal_${validSec}_${date}`;
+}
+
+export async function publishGuestSetlistSnapshot({ shareId, title, subtitle, date, section, songs }) {
+  if (!shareId || !Array.isArray(songs) || songs.length === 0) {
+    throw new Error('Guest setlist requires a valid shareId and at least 1 song');
+  }
+  const cleanSongs = songs.slice(0, 30).map((s) => {
+    const lyrics = stripChordsKeepSectionTags(s.content || '');
+    return {
+      title: String(s.title || 'Untitled').trim().slice(0, 120) || 'Untitled',
+      artist: String(s.artist || '').trim().slice(0, 120),
+      content: lyrics || String(s.title || 'Lyrics').trim().slice(0, 120)
+    };
+  });
+  const payload = {
+    title: String(title || 'KAOG Worship Lyrics').trim().slice(0, 120),
+    subtitle: String(subtitle || 'KAOG 加影神召会 · 纯歌词版').trim().slice(0, 120),
+    date: String(date || '').trim().slice(0, 40),
+    section: ['Chinese', 'English', 'Malay', 'Tamil', 'Joint'].includes(section) ? section : 'Chinese',
+    songs: cleanSongs,
+    updatedAt: Date.now()
+  };
+  await setDoc(doc(db, 'guestSetlists', shareId), payload);
+  return payload;
+}
+
+export async function fetchGuestSetlistSnapshot(shareId) {
+  if (!shareId || typeof shareId !== 'string' || shareId.length > 128) return null;
+  const snap = await getDoc(doc(db, 'guestSetlists', shareId));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
