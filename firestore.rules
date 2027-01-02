@@ -190,6 +190,24 @@ rules_version = '2';
 //   - keyLabel: string (required, 1..60 chars)
 //   - downloadedAt: int (> 0) or timestamp (required)
 //
+// Collection: guestSetlists
+// Document ID: {shareId} (string, 1..128 chars)
+//   - Normal Sunday: 'normal_{section}_{YYYY-MM-DD}' where section in ['Chinese', 'English', 'Malay', 'Tamil']
+//   - Joint Event:   'joint_{eventId}' where eventId matches [A-Za-z0-9_-]{1,110}
+// Public zero-PII lyrics-only snapshot for no-login Guest / Congregation QR PDF downloads.
+// Strictly NO emails, UIDs, roster names, leaderNames, leaderUids, or internal notes.
+// Single-doc get is public (no login); collection list is strictly denied (prevent scraping);
+// create/update restricted to Approved Editors/Admin or the Designated Leader of that specific
+// Sunday service (sundaySetlists/{section}_{date}, fallback config/setlist* when undated) or
+// active (non-archived) Joint Event (jointEvents/{eventId}); delete is Super Admin only.
+// Fields (required & ONLY allowed):
+//   - title: string (required, 1..120 chars) - Service or event title
+//   - subtitle: string (required, 0..120 chars) - Congregation lyrics-only subtitle
+//   - date: string (required, 0..40 chars; exact YYYY-MM-DD matching shareId for normal_*)
+//   - section: string (required, enum ['Chinese', 'English', 'Malay', 'Tamil', 'Joint']; pinned to shareId)
+//   - songs: list of maps (required, size 1..30) - Each item strictly { title (1..120), artist (0..120), content (1..15000) }
+//   - updatedAt: int (> 0) or timestamp (required) - Last snapshot publish/refresh time
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -285,6 +303,46 @@ service cloud.firestore {
           hasBoundUids
             ? (request.auth.uid in docData.leaderUids)
             : (hasLeaderNames && matchesLeaderName(docData.leaderNames))
+        );
+    }
+
+    function isDesignatedNormalLeaderForGuestShareId(shareId) {
+      let sundayDocId = shareId.replace('^normal_', '');
+      let sec = shareId.split('_')[1];
+      let primaryConfigDocId = sec == 'Chinese' ? 'setlist' : ('setlist_' + sec);
+      return exists(/databases/$(database)/documents/sundaySetlists/$(sundayDocId))
+        ? isDesignatedSetlistLeader(get(/databases/$(database)/documents/sundaySetlists/$(sundayDocId)).data)
+        : (
+          (
+            exists(/databases/$(database)/documents/config/$(primaryConfigDocId))
+            && isDesignatedSetlistLeader(get(/databases/$(database)/documents/config/$(primaryConfigDocId)).data)
+          )
+          || (
+            sec == 'Chinese'
+            && exists(/databases/$(database)/documents/config/setlist_Chinese)
+            && isDesignatedSetlistLeader(get(/databases/$(database)/documents/config/setlist_Chinese).data)
+          )
+        );
+    }
+
+    function isDesignatedJointLeaderForGuestShareId(shareId) {
+      let eventId = shareId.replace('^joint_', '');
+      return exists(/databases/$(database)/documents/jointEvents/$(eventId))
+        && get(/databases/$(database)/documents/jointEvents/$(eventId)).data.get('archived', false) != true
+        && isDesignatedSetlistLeader(get(/databases/$(database)/documents/jointEvents/$(eventId)).data);
+    }
+
+    function isDesignatedLeaderForGuestShareId(shareId) {
+      return hasCompletedActiveProfile()
+        && (
+          (
+            isValidNormalGuestShareId(shareId)
+            && isDesignatedNormalLeaderForGuestShareId(shareId)
+          )
+          || (
+            isValidJointGuestShareId(shareId)
+            && isDesignatedJointLeaderForGuestShareId(shareId)
+          )
         );
     }
 
@@ -421,6 +479,45 @@ service cloud.firestore {
 
     function isValidSetlistDocId(docId) {
       return docId in ['setlist', 'setlist_Chinese', 'setlist_English', 'setlist_Malay', 'setlist_Tamil'];
+    }
+
+    function isValidNormalGuestShareId(shareId) {
+      return shareId.size() >= 1
+        && shareId.size() <= 128
+        && shareId.matches('^normal_(Chinese|English|Malay|Tamil)_\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$');
+    }
+
+    function isValidJointGuestShareId(shareId) {
+      return shareId.size() >= 1
+        && shareId.size() <= 128
+        && shareId.matches('^joint_[A-Za-z0-9_-]{1,110}$');
+    }
+
+    function isValidGuestSongItem(item, songFields) {
+      return item is map
+        && item.keys().hasAll(songFields)
+        && item.keys().hasOnly(songFields)
+        && isValidString(item.title, 1, 120)
+        && isValidString(item.artist, 0, 120)
+        && isValidString(item.content, 1, 15000);
+    }
+
+    function isValidGuestSongsList(listVal) {
+      let songFields = ['title', 'artist', 'content'];
+      return listVal is list
+        && listVal.size() >= 1
+        && listVal.size() <= 30
+        && isValidGuestSongItem(listVal[0], songFields)
+        && (listVal.size() < 2 || isValidGuestSongItem(listVal[1], songFields))
+        && (listVal.size() < 3 || isValidGuestSongItem(listVal[2], songFields))
+        && (listVal.size() < 4 || isValidGuestSongItem(listVal[3], songFields))
+        && (listVal.size() < 5 || isValidGuestSongItem(listVal[4], songFields))
+        && (listVal.size() < 6 || isValidGuestSongItem(listVal[5], songFields))
+        && (listVal.size() < 7 || isValidGuestSongItem(listVal[6], songFields))
+        && (listVal.size() < 8 || isValidGuestSongItem(listVal[7], songFields))
+        && (listVal.size() < 9 || isValidGuestSongItem(listVal[8], songFields))
+        && (listVal.size() < 10 || isValidGuestSongItem(listVal[9], songFields))
+        && (listVal.size() <= 10 || isValidGuestSongItem(listVal[listVal.size() - 1], songFields));
     }
 
     function isValidTimestampOrInt(value) {
@@ -716,6 +813,34 @@ service cloud.firestore {
         && isValidTimestampOrInt(data.downloadedAt);
     }
 
+    function isValidGuestSetlist(data, shareId) {
+      let fields = ['title', 'subtitle', 'date', 'section', 'songs', 'updatedAt'];
+      return shareId.size() >= 1
+        && shareId.size() <= 128
+        && hasRequiredFields(fields)
+        && hasOnlyAllowedFields(fields)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.subtitle, 0, 120)
+        && isValidString(data.date, 0, 40)
+        && data.section is string
+        && data.section in ['Chinese', 'English', 'Malay', 'Tamil', 'Joint']
+        && (
+          (
+            isValidNormalGuestShareId(shareId)
+            && data.section in ['Chinese', 'English', 'Malay', 'Tamil']
+            && isValidString(data.date, 10, 10)
+            && data.date.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$')
+            && shareId == 'normal_' + data.section + '_' + data.date
+          )
+          || (
+            isValidJointGuestShareId(shareId)
+            && data.section == 'Joint'
+          )
+        )
+        && isValidGuestSongsList(data.songs)
+        && isValidTimestampOrInt(data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -926,6 +1051,15 @@ service cloud.firestore {
         && uidUnchanged()
         && isValidPdfDownload(request.resource.data, logId);
       allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // 9. Public Zero-PII Guest Lyrics-Only PDF Snapshots (no-login QR scan access)
+    match /guestSetlists/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isValidGuestSetlist(request.resource.data, shareId)
+        && (canEdit() || isDesignatedLeaderForGuestShareId(shareId));
       allow delete: if isAdmin();
     }
 
