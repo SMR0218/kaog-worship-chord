@@ -1,6 +1,7 @@
 import { DEFAULT_SONGS, DEFAULT_SETLIST_IDS } from './songs.js?v=21';
 import { CHINESE_WORSHIP_CATALOG } from './chinese_catalog.js?v=27';
 import { ENGLISH_WORSHIP_CATALOG } from './english_catalog.js?v=28';
+import { MALAY_WORSHIP_CATALOG } from './malay_catalog.js?v=37';
 import { TAMIL_WORSHIP_CATALOG } from './tamil_catalog.js?v=28';
 import {
   extractBassNote,
@@ -15,11 +16,11 @@ import {
   parseWhatsAppRoster,
   extractNormalizedLeaderNames,
   matchLeaderUsersFromDirectory
-} from './roster_parser.js?v=30';
+} from './roster_parser.js?v=37';
 import {
   parseWhatsAppSetlist,
   matchParsedSetlistToSongs
-} from './setlist_parser.js?v=32';
+} from './setlist_parser.js?v=37';
 import {
   KEY_BUTTONS,
   getKeyIndex,
@@ -30,7 +31,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=36';
+import { t } from './i18n.js?v=37';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -83,7 +84,7 @@ import {
   subscribeAllPdfDownloads,
   adminKickUser,
   adminRestoreUser
-} from './firebase.js?v=30';
+} from './firebase.js?v=37';
 
 const STORAGE_KEYS = {
   SONG_PREFS: 'wc_song_prefs_v1',
@@ -117,6 +118,16 @@ const WORSHIP_COVER_POOLS_BY_LANG = {
     './covers/en-06.jpg',    // Matt Redman · 10,000 Reasons
     './covers/en-07.jpg',    // Sinach · Way Maker
     './covers/en-08.jpg'     // Elevation Worship · Graves into Gardens
+  ],
+  ms: [
+    './covers/ms-01.jpg',    // JPCC Worship · Yesus Mulia
+    './covers/ms-02.jpg',    // JPCC Worship · Following Jesus (Live)
+    './covers/ms-03.jpg',    // True Worshippers · Presence
+    './covers/ms-04.jpg',    // Sari Simorangkir · Forever Grateful
+    './covers/ms-05.jpg',    // Maria Shandi · Sentuh Hatiku
+    './covers/ms-06.jpg',    // Franky Sihombing · Healing Worship (Bapa Yang Kekal)
+    './covers/ms-07.jpg',    // JPCC Worship · Presence Collection Vol. 1
+    './covers/ms-08.jpg'     // Nikita · Bapa Engkau Sungguh Baik
   ],
   ta: [
     './covers/ta-01.jpg',    // Fr. S.J. Berchmans · Jebathotta Jeyageethangal
@@ -171,7 +182,7 @@ const state = {
   isAdmin: false,
   isApprovedEditor: false,
   editorRole: 'viewer', // 'viewer' | 'editor' | 'section_leader' | 'joint_director'
-  leaderSection: '', // '' | 'Chinese' | 'English' | 'Tamil'
+  leaderSection: '', // '' | 'Chinese' | 'English' | 'Malay' | 'Tamil'
   myEditRequest: null,
   allEditRequests: [],
   allApprovedEditors: [],
@@ -187,9 +198,9 @@ const state = {
 
   // Department Isolation & Dedicated Joint Worship Hub Mode
   mode: 'normal', // 'normal' | 'joint'
-  activeSection: 'Chinese', // 'Chinese' | 'English' | 'Tamil'
+  activeSection: 'Chinese', // 'Chinese' | 'English' | 'Malay' | 'Tamil'
   selectedSundayDate: getUpcomingSundayIso(),
-  sundaySetlistsBySection: { Chinese: {}, English: {}, Tamil: {} },
+  sundaySetlistsBySection: { Chinese: {}, English: {}, Malay: {}, Tamil: {} },
   pendingSundayTarget: null, // { section, date } from Normal Sunday QR code!
 
   jointEvents: [], // Includes both active (!archived) and backed-up (archived) events
@@ -262,7 +273,7 @@ const state = {
   audioCtx: null,
 
   ui: {
-    lang: 'zh', // 'zh' | 'en' | 'ta'
+    lang: 'zh', // 'zh' | 'en' | 'ms' | 'ta'
     currentSongId: null,
     activeTab: 'setlist',
     searchQuery: '',
@@ -308,7 +319,7 @@ function isSectionLeader() {
     !state.isAdmin &&
     state.isApprovedEditor &&
     state.editorRole === 'section_leader' &&
-    ['Chinese', 'English', 'Tamil'].includes(state.leaderSection)
+    ['Chinese', 'English', 'Malay', 'Tamil'].includes(state.leaderSection)
   );
 }
 
@@ -410,6 +421,7 @@ function canArchiveJointEvents() {
 
 function sectionFromProfile(profile) {
   if (profile?.section === 'English') return 'English';
+  if (profile?.section === 'Malay') return 'Malay';
   if (profile?.section === 'Tamil') return 'Tamil';
   return 'Chinese';
 }
@@ -443,6 +455,7 @@ const el = {
   langGate: document.getElementById('lang-gate'),
   btnChooseZh: document.getElementById('btn-choose-zh'),
   btnChooseEn: document.getElementById('btn-choose-en'),
+  btnChooseMs: document.getElementById('btn-choose-ms'),
   btnChooseTa: document.getElementById('btn-choose-ta'),
 
   profileGate: document.getElementById('profile-gate'),
@@ -452,6 +465,7 @@ const el = {
   labelProfileSection: document.getElementById('label-profile-section'),
   secOptChinese: document.getElementById('sec-opt-chinese'),
   secOptEnglish: document.getElementById('sec-opt-english'),
+  secOptMalay: document.getElementById('sec-opt-malay'),
   secOptTamil: document.getElementById('sec-opt-tamil'),
   secOptOthers: document.getElementById('sec-opt-others'),
   labelOtherSection: document.getElementById('label-other-section'),
@@ -511,6 +525,7 @@ const el = {
   deptPillAll: document.getElementById('dept-pill-all'),
   deptPillZh: document.getElementById('dept-pill-zh'),
   deptPillEn: document.getElementById('dept-pill-en'),
+  deptPillMs: document.getElementById('dept-pill-ms'),
   deptPillTa: document.getElementById('dept-pill-ta'),
 
   searchWrap: document.getElementById('search-wrap'),
@@ -877,6 +892,7 @@ function mergeCatalogWithCloudSongs(cloudActive = [], cloudTrashed = []) {
     ...DEFAULT_SONGS,
     ...CHINESE_WORSHIP_CATALOG,
     ...ENGLISH_WORSHIP_CATALOG,
+    ...MALAY_WORSHIP_CATALOG,
     ...TAMIL_WORSHIP_CATALOG
   ]) {
     if (trashedIds.has(s.id)) continue;
@@ -907,10 +923,11 @@ function mergeCatalogWithCloudSongs(cloudActive = [], cloudTrashed = []) {
 
 function getShortDeptTag(section) {
   const lang = state.ui.lang;
-  if (section === 'English') return lang === 'zh' ? '英文部' : 'EN';
+  if (section === 'English') return lang === 'zh' ? '英文部' : lang === 'ms' ? 'EN' : 'EN';
+  if (section === 'Malay') return lang === 'zh' ? '马来文' : lang === 'ta' ? 'மலாய்' : 'BM';
   if (section === 'Tamil') return lang === 'zh' ? '淡米尔' : lang === 'ta' ? 'தமிழ்' : 'Tamil';
-  if (section === 'Joint') return lang === 'zh' ? '联合' : lang === 'ta' ? 'இணைந்த' : 'Joint';
-  return lang === 'zh' ? '中文部' : lang === 'ta' ? 'சீன' : 'CN';
+  if (section === 'Joint') return lang === 'zh' ? '联合' : lang === 'ms' ? 'Gabung' : lang === 'ta' ? 'இணைந்த' : 'Joint';
+  return lang === 'zh' ? '中文部' : lang === 'ms' ? 'Cina' : lang === 'ta' ? 'சீன' : 'CN';
 }
 
 // Capture ?review=..., ?jointEvent=..., AND ?section=...&date=... BEFORE OAuth strips URL query params!
@@ -938,7 +955,7 @@ function capturePendingUrlParams() {
     }
 
     if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
-      const validSec = ['Chinese', 'English', 'Tamil'].includes(sectionParam) ? sectionParam : '';
+      const validSec = ['Chinese', 'English', 'Malay', 'Tamil'].includes(sectionParam) ? sectionParam : '';
       const payload = { section: validSec, date: dateParam };
       sessionStorage.setItem(SUNDAY_TARGET_SESSION_KEY, JSON.stringify(payload));
       state.pendingSundayTarget = payload;
@@ -964,7 +981,7 @@ function loadPersonalPrefs() {
 
     const savedUi = JSON.parse(safeGetStorage(STORAGE_KEYS.UI_PREFS) || 'null');
     if (savedUi && typeof savedUi === 'object') {
-      state.ui.lang = ['zh', 'en', 'ta'].includes(savedUi.lang) ? savedUi.lang : 'zh';
+      state.ui.lang = ['zh', 'en', 'ms', 'ta'].includes(savedUi.lang) ? savedUi.lang : 'zh';
       state.ui.fontSize = savedUi.fontSize || 20;
       state.ui.chordColor = savedUi.chordColor === 'cyan' ? 'cyan' : 'yellow';
       state.ui.themeMode = 'night'; // Always enter in Night Stage Mode by default
@@ -983,7 +1000,9 @@ function loadPersonalPrefs() {
     // Hydrate last known offline setlist/events snapshot for instant offline hall readiness
     const snap = JSON.parse(safeGetStorage(STORAGE_KEYS.OFFLINE_SNAPSHOT) || 'null');
     if (snap && typeof snap === 'object') {
-      if (snap.sundaySetlistsBySection) state.sundaySetlistsBySection = snap.sundaySetlistsBySection;
+      if (snap.sundaySetlistsBySection) {
+        state.sundaySetlistsBySection = { Chinese: {}, English: {}, Malay: {}, Tamil: {}, ...snap.sundaySetlistsBySection };
+      }
       if (Array.isArray(snap.legacySetlist)) state.legacySetlist = snap.legacySetlist;
       if (snap.legacySetlistKeys) state.legacySetlistKeys = snap.legacySetlistKeys;
       if (snap.legacyCueNotes) state.legacyCueNotes = snap.legacyCueNotes;
@@ -1030,8 +1049,9 @@ function saveUiPrefs() {
 
 // --- Super Admin Inspect Mode (Pure In-Memory Sandbox: Zero Cloud Writes, Full Restore on Exit!) ---
 function resolveInspectLang(section, langMode) {
-  if (langMode === 'zh' || langMode === 'en' || langMode === 'ta') return langMode;
+  if (langMode === 'zh' || langMode === 'en' || langMode === 'ms' || langMode === 'ta') return langMode;
   if (section === 'English') return 'en';
+  if (section === 'Malay') return 'ms';
   if (section === 'Tamil') return 'ta';
   return 'zh';
 }
@@ -1056,7 +1076,7 @@ function closeInspectModeModal() {
 
 function enterInspectMode({ section, role, langMode = 'auto' }) {
   if (!isRealAdmin()) return;
-  const targetSec = ['Chinese', 'English', 'Tamil'].includes(section) ? section : 'English';
+  const targetSec = ['Chinese', 'English', 'Malay', 'Tamil'].includes(section) ? section : 'Malay';
   const targetRole = ['viewer', 'sunday_leader', 'editor', 'section_leader', 'admin'].includes(role) ? role : 'viewer';
 
   // Take a complete deep snapshot ONLY on first entry (preserve original baseline when switching mid-inspect!)
@@ -1900,16 +1920,17 @@ function clearWelcomeTimers() {
 function resolveBootIntroLang() {
   try {
     const qp = new URLSearchParams(window.location.search).get('lang');
-    if (qp === 'zh' || qp === 'en' || qp === 'ta') return qp;
+    if (qp === 'zh' || qp === 'en' || qp === 'ms' || qp === 'ta') return qp;
   } catch {}
   // Respect explicit saved user language choice first; if scanning a department QR without saved lang, match that department!
-  if (safeGetStorage(STORAGE_KEYS.LANG_CHOSEN) && ['zh', 'en', 'ta'].includes(state.ui.lang)) {
+  if (safeGetStorage(STORAGE_KEYS.LANG_CHOSEN) && ['zh', 'en', 'ms', 'ta'].includes(state.ui.lang)) {
     return state.ui.lang;
   }
   const qrSec = state.pendingSundayTarget?.section || state.myProfile?.section || '';
   if (qrSec === 'English') return 'en';
+  if (qrSec === 'Malay') return 'ms';
   if (qrSec === 'Tamil') return 'ta';
-  return ['zh', 'en', 'ta'].includes(state.ui.lang) ? state.ui.lang : 'zh';
+  return ['zh', 'en', 'ms', 'ta'].includes(state.ui.lang) ? state.ui.lang : 'zh';
 }
 
 function pickRandomWorshipCovers(lang = 'zh', count = 4) {
@@ -1927,6 +1948,7 @@ function syncBootIntroText() {
   const lang = resolveBootIntroLang();
   const memberName = (state.myProfile?.name || state.user?.displayName || '').trim();
   const isEn = lang === 'en';
+  const isMs = lang === 'ms';
   const isTa = lang === 'ta';
   el.welcomeEyebrow.textContent = t(lang, 'loginWelcomeTop');
   el.welcomeTitle.textContent = t(lang, 'loginWelcomeMain');
@@ -1935,13 +1957,13 @@ function syncBootIntroText() {
     el.welcomeFooterCopy.textContent = t(lang, 'loginFooterCopy');
   }
   el.welcomeMember.textContent = memberName
-    ? (isEn ? `Hello, ${memberName}` : isTa ? `வணக்கம், ${memberName}` : `你好，${memberName}`)
+    ? (isEn ? `Hello, ${memberName}` : isMs ? `Selamat datang, ${memberName}` : isTa ? `வணக்கம், ${memberName}` : `你好，${memberName}`)
     : (state.bootDestination === 'auth' ? t(lang, 'loginWelcomeMain') : getBrandTitleForCurrentContext());
 
   if (state.bootWaitingToEnter) {
-    el.welcomeEnterLabel.textContent = isEn ? 'Connecting...' : isTa ? 'இணைக்கிறது...' : '正在进入...';
+    el.welcomeEnterLabel.textContent = isEn ? 'Connecting...' : isMs ? 'Menyambung...' : isTa ? 'இணைக்கிறது...' : '正在进入...';
   } else if (state.bootDestination === 'auth') {
-    el.welcomeEnterLabel.textContent = isEn ? 'Sign In & Enter' : isTa ? 'உள்நுழைந்து நுழைய' : '登录并进入';
+    el.welcomeEnterLabel.textContent = isEn ? 'Sign In & Enter' : isMs ? 'Log Masuk & Masuk' : isTa ? 'உள்நுழைந்து நுழைய' : '登录并进入';
   } else {
     el.welcomeEnterLabel.textContent = t(lang, 'loginEnterBtn');
   }
@@ -2112,11 +2134,13 @@ function clearIntroTimers() {
 }
 
 function getJointIntroGreeting() {
-  // Respect the user's language/department cleanly: Chinese / English / Tamil
+  // Respect the user's language/department cleanly: Chinese / English / Bahasa Malaysia / Tamil
   if (state.ui.lang === 'en') return t('en', 'jointIntroLine');
+  if (state.ui.lang === 'ms') return t('ms', 'jointIntroLine');
   if (state.ui.lang === 'ta') return t('ta', 'jointIntroLine');
   if (state.ui.lang === 'zh') return t('zh', 'jointIntroLine');
   if (state.myProfile?.section === 'English') return t('en', 'jointIntroLine');
+  if (state.myProfile?.section === 'Malay') return t('ms', 'jointIntroLine');
   if (state.myProfile?.section === 'Tamil') return t('ta', 'jointIntroLine');
   return t('zh', 'jointIntroLine');
 }
@@ -2179,6 +2203,13 @@ function checkPendingJointRestorePrompt() {
       `(<strong>${escapeHtml(backupEvt.title)}</strong>, ${count} songs)?`;
     el.btnConfirmRestoreEvent.textContent = '♻️ Restore Setlist';
     el.btnDismissRestoreEvent.textContent = 'No, Keep Backup';
+  } else if (state.ui.lang === 'ms') {
+    el.jointRestoreDesc.innerHTML =
+      `Salinan sandaran senarai lagu Pujian Bersama ditemui.<br/><br/>` +
+      `Adakah anda ingin memulihkan senarai lagu <strong>${escapeHtml(dmy)}</strong> ` +
+      `(<strong>${escapeHtml(backupEvt.title)}</strong>, ${count} lagu)?`;
+    el.btnConfirmRestoreEvent.textContent = '♻️ Pulihkan Senarai';
+    el.btnDismissRestoreEvent.textContent = 'Tidak Perlu';
   } else if (state.ui.lang === 'ta') {
     el.jointRestoreDesc.innerHTML =
       `<strong>${escapeHtml(dmy)}</strong> அன்று காப்புப்பிரதி செய்யப்பட்ட இணைந்த ஆராதனை பாடல் பட்டியலை ` +
@@ -2245,6 +2276,12 @@ function requestExitJointMode() {
         `Exiting normally keeps the setlist intact. If the joint service has finished, you can confirm removing this setlist (an automatic cloud backup will be saved so you can restore it anytime when re-entering).`;
       el.btnExitKeepEvent.textContent = '← Exit Only (Keep Setlist)';
       el.btnExitArchiveEvent.textContent = '🗑 Service Ended: Delete Setlist & Exit (Auto-Backup)';
+    } else if (state.ui.lang === 'ms') {
+      el.jointExitDesc.innerHTML =
+        `Acara Semasa: <strong>${escapeHtml(activeEvt.title)}</strong> (${escapeHtml(dmy)}).<br/>` +
+        `Keluar biasa akan mengekalkan senarai lagu ini. Jika ibadah gabungan sudah tamat, anda boleh mengesahkan pemadaman senarai (salinan sandaran awan disimpan secara automatik untuk dipulihkan bila masuk semula).`;
+      el.btnExitKeepEvent.textContent = '← Keluar Sahaja (Kekalkan Senarai)';
+      el.btnExitArchiveEvent.textContent = '🗑 Ibadah Tamat: Padam Senarai & Keluar (Auto Sandaran)';
     } else if (state.ui.lang === 'ta') {
       el.jointExitDesc.innerHTML =
         `தற்போதைய நிகழ்வு: <strong>${escapeHtml(activeEvt.title)}</strong> (${escapeHtml(dmy)}).<br/>` +
@@ -2345,23 +2382,27 @@ function closeCalendarModal() {
 function renderCalendarModal() {
   const isJoint = state.calendarContext === 'joint';
   const isEn = state.ui.lang === 'en';
+  const isMs = state.ui.lang === 'ms';
   const isTa = state.ui.lang === 'ta';
   const y = state.calendarViewYear;
   const m = state.calendarViewMonth;
 
   el.calendarModalTitle.textContent = isJoint
-    ? (isEn ? '📅 Joint Worship Calendar' : isTa ? '📅 இணைந்த ஆராதனை நாட்காட்டி' : '📅 联合敬拜排歌日历')
-    : (isEn ? '📅 Sunday Worship Calendar' : isTa ? '📅 ஞாயிறு ஆராதனை நாட்காட்டி' : '📅 主日排歌日历');
+    ? (isEn ? '📅 Joint Worship Calendar' : isMs ? '📅 Kalendar Pujian Bersama' : isTa ? '📅 இணைந்த ஆராதனை நாட்காட்டி' : '📅 联合敬拜排歌日历')
+    : (isEn ? '📅 Sunday Worship Calendar' : isMs ? '📅 Kalendar Pujian Ahad' : isTa ? '📅 ஞாயிறு ஆராதனை நாட்காட்டி' : '📅 主日排歌日历');
 
   const monthNamesEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  el.calMonthLabel.textContent = isEn ? `${monthNamesEn[m]} ${y}` : `${y} 年 ${m + 1} 月`;
+  const monthNamesMs = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
+  el.calMonthLabel.textContent = isEn ? `${monthNamesEn[m]} ${y}` : isMs ? `${monthNamesMs[m]} ${y}` : `${y} 年 ${m + 1} 月`;
   el.btnCalThisSunday.textContent = tr('calendarThisSunday');
 
   const wdLabels = isEn
     ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-    : isTa
-      ? ['ஞா', 'தி', 'செ', 'பு', 'வி', 'வெ', 'ச']
-      : ['日', '一', '二', '三', '四', '五', '六'];
+    : isMs
+      ? ['Ahd', 'Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab']
+      : isTa
+        ? ['ஞா', 'தி', 'செ', 'பு', 'வி', 'வெ', 'ச']
+        : ['日', '一', '二', '三', '四', '五', '六'];
   el.calWeekdays.innerHTML = wdLabels.map((w) => `<span>${w}</span>`).join('');
 
   const todayIso = toIsoDate(new Date());
@@ -2690,7 +2731,7 @@ function showOnlyGate(gateName) {
 
 function applySingleLanguageToGates() {
   const lang = state.ui.lang;
-  document.documentElement.lang = lang === 'en' ? 'en' : lang === 'ta' ? 'ta' : 'zh-CN';
+  document.documentElement.lang = lang === 'en' ? 'en' : lang === 'ms' ? 'ms' : lang === 'ta' ? 'ta' : 'zh-CN';
 
   if (lang === 'en') {
     el.profileGateTitle.textContent = state.editingOwnProfile ? 'Edit Your Profile' : 'Complete Your Profile';
@@ -2702,6 +2743,7 @@ function applySingleLanguageToGates() {
     el.labelProfileSection.textContent = 'Section *';
     el.secOptChinese.textContent = 'Chinese';
     el.secOptEnglish.textContent = 'English';
+    el.secOptMalay.textContent = 'BM / Malay';
     el.secOptTamil.textContent = 'Tamil';
     el.secOptOthers.textContent = 'Others';
     el.labelOtherSection.textContent = 'Please specify which church / group you are from *';
@@ -2712,6 +2754,27 @@ function applySingleLanguageToGates() {
     el.kickedTitle.textContent = 'Account Removed';
     el.kickedDesc.textContent = 'Your account has been removed by the administrator. Please contact your worship leader if this is a mistake.';
     el.btnKickedLogout.textContent = 'Sign Out';
+  } else if (lang === 'ms') {
+    el.profileGateTitle.textContent = state.editingOwnProfile ? 'Sunting Profil Anda' : 'Lengkapkan Profil Anda';
+    el.profileGateSub.textContent = state.editingOwnProfile
+      ? 'Kemas kini nama atau bahagian gereja anda'
+      : 'Pilih bahagian anda untuk memasuki pustaka lagu bahagian secara automatik';
+    el.labelProfileName.textContent = 'Nama *';
+    el.inputProfileName.placeholder = 'Masukkan nama anda';
+    el.labelProfileSection.textContent = 'Bahagian *';
+    el.secOptChinese.textContent = 'Bahagian Cina';
+    el.secOptEnglish.textContent = 'Bahagian Inggeris';
+    el.secOptMalay.textContent = 'Bahasa Malaysia (BM)';
+    el.secOptTamil.textContent = 'Bahagian Tamil';
+    el.secOptOthers.textContent = 'Lain-lain';
+    el.labelOtherSection.textContent = 'Sila nyatakan gereja / kumpulan asal anda *';
+    el.inputOtherSection.placeholder = 'cth. Tetamu / Belia / Nama gereja';
+    el.btnSaveProfile.textContent = state.editingOwnProfile ? 'Simpan Perubahan' : 'Simpan & Masuk';
+    el.btnProfileCancel.textContent = 'Batal';
+    el.btnProfileLogout.textContent = 'Tukar Akaun Google';
+    el.kickedTitle.textContent = 'Akaun Dinyahaktifkan';
+    el.kickedDesc.textContent = 'Akaun anda telah dikeluarkan oleh pentadbir. Sila hubungi pemimpin pujian jika ini satu kesilapan.';
+    el.btnKickedLogout.textContent = 'Log Keluar';
   } else if (lang === 'ta') {
     el.profileGateTitle.textContent = state.editingOwnProfile ? 'சுயவிவரத்தைத் திருத்து' : 'சுயவிவரத்தை பூர்த்தி செய்க';
     el.profileGateSub.textContent = state.editingOwnProfile
@@ -2722,6 +2785,7 @@ function applySingleLanguageToGates() {
     el.labelProfileSection.textContent = 'பிரிவு *';
     el.secOptChinese.textContent = 'சீனப் பிரிவு';
     el.secOptEnglish.textContent = 'ஆங்கிலப் பிரிவு';
+    el.secOptMalay.textContent = 'மலாய் பிரிவு (BM)';
     el.secOptTamil.textContent = 'தமிழ் பிரிவு';
     el.secOptOthers.textContent = 'மற்றவை';
     el.labelOtherSection.textContent = 'நீங்கள் எந்த சபை / குழுவிலிருந்து வருகிறீர்கள் *';
@@ -2742,6 +2806,7 @@ function applySingleLanguageToGates() {
     el.labelProfileSection.textContent = '部门 *';
     el.secOptChinese.textContent = '中文部';
     el.secOptEnglish.textContent = '英文部';
+    el.secOptMalay.textContent = '马来文部';
     el.secOptTamil.textContent = '淡米尔部';
     el.secOptOthers.textContent = '其他';
     el.labelOtherSection.textContent = '请填写来自哪一个教会 / 部门 *';
@@ -2881,7 +2946,7 @@ async function startAuthenticatedAppSession(user) {
   // Check if user scanned a Normal Sunday QR code (?section=...&date=...)
   let enteredViaSundayQr = false;
   if (state.pendingSundayTarget && state.pendingSundayTarget.date) {
-    if (['Chinese', 'English', 'Tamil'].includes(state.pendingSundayTarget.section)) {
+    if (['Chinese', 'English', 'Malay', 'Tamil'].includes(state.pendingSundayTarget.section)) {
       state.activeSection = state.pendingSundayTarget.section;
     }
     state.selectedSundayDate = state.pendingSundayTarget.date;
@@ -3133,7 +3198,7 @@ function showSignedOutGate() {
   state.trashedSongs = [];
   state.jointEvents = [];
   state.activeJointEventId = null;
-  state.sundaySetlistsBySection = { Chinese: {}, English: {}, Tamil: {} };
+  state.sundaySetlistsBySection = { Chinese: {}, English: {}, Malay: {}, Tamil: {} };
   state.mode = 'normal';
 
   if (state.inspectMode.active) {
@@ -3158,6 +3223,7 @@ function renderAll() {
 function getBrandTitleForCurrentContext() {
   if (state.mode === 'joint') return tr('brandJoint');
   if (state.activeSection === 'English') return tr('brandEnglish');
+  if (state.activeSection === 'Malay') return tr('brandMalay');
   if (state.activeSection === 'Tamil') return tr('brandTamil');
   return tr('brandChinese');
 }
@@ -3263,10 +3329,16 @@ function applyUiPreferences() {
   el.deptPillAll.textContent = tr('filterAll');
   el.deptPillZh.textContent = tr('filterChinese');
   el.deptPillEn.textContent = tr('filterEnglish');
+  el.deptPillMs.textContent = tr('filterMalay');
   el.deptPillTa.textContent = tr('filterTamil');
   el.jointDeptFilter.hidden = !(isJoint && state.ui.activeTab === 'library');
   document.querySelectorAll('#joint-dept-filter .dept-pill').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.dept === state.jointDeptFilter);
+  });
+  const secLangKeyMap = { ALL: 'secLangAll', zh: 'secLangZh', en: 'secLangEn', ms: 'secLangMs', ta: 'secLangTa' };
+  document.querySelectorAll('#joint-lang-filter button[data-seclang]').forEach((btn) => {
+    const k = secLangKeyMap[btn.dataset.seclang];
+    if (k) btn.textContent = tr(k);
   });
 
   const normalCfg = getActiveNormalSetlistConfig();
@@ -3387,10 +3459,14 @@ function renderUserRoleUi() {
   el.btnResetDefaults.hidden = !(isEffectiveAdmin() && !state.inspectMode.active && state.mode === 'normal' && state.activeSection === 'Chinese');
   el.btnBroadcastKey.hidden = !canManageSet;
   el.btnPasteSetlist.hidden = !canManageSet;
-  el.btnPasteSetlist.textContent = state.ui.lang === 'en' ? '📋 Paste WhatsApp Setlist' : '📋 粘贴导入歌单';
+  el.btnPasteSetlist.textContent = state.ui.lang === 'en'
+    ? '📋 Paste WhatsApp Setlist'
+    : state.ui.lang === 'ms' ? '📋 Tampal Senarai WhatsApp' : '📋 粘贴导入歌单';
 
   if (!canEdit && isDesignatedCurrentSetlistLeader()) {
-    el.userRoleBadge.textContent = state.ui.lang === 'en' ? '🎙 Sunday Worship Leader' : '🎙 本主日领诗（可排歌定调）';
+    el.userRoleBadge.textContent = state.ui.lang === 'en'
+      ? '🎙 Sunday Worship Leader'
+      : state.ui.lang === 'ms' ? '🎙 Pemimpin Pujian Ahad' : '🎙 本主日领诗（可排歌定调）';
     el.userRoleBadge.classList.add('role-editor');
   }
 
@@ -3421,6 +3497,7 @@ function renderJointEventControls() {
     opt.value = '';
     opt.textContent = state.ui.lang === 'en'
       ? 'No Joint Events Yet'
+      : state.ui.lang === 'ms' ? 'Belum Ada Acara Gabungan'
       : state.ui.lang === 'ta' ? 'இணைந்த நிகழ்வுகள் இல்லை' : '暂无联合敬拜活动（请先点日历或新建）';
     el.jointEventSelect.appendChild(opt);
   } else {
@@ -3462,7 +3539,9 @@ function renderSidebar() {
     if (orderedSetlistSongs.length === 0) {
       const emptyNormalHtml = state.ui.lang === 'en'
         ? `No songs scheduled for <b>${escapeHtml(formatDmyDate(state.selectedSundayDate))}</b> yet.<br/>Switch to <b>All Songs</b> and tap <b>+ Set</b> to arrange.`
-        : `<b>${escapeHtml(formatDmyDate(state.selectedSundayDate))}</b> 还未排歌。<br/>切换到「全部歌库」点击 <b>+ 歌单</b> 即可为该日排歌。`;
+        : state.ui.lang === 'ms'
+          ? `Belum ada lagu dijadualkan untuk <b>${escapeHtml(formatDmyDate(state.selectedSundayDate))}</b>.<br/>Buka <b>Semua Lagu</b> dan tekan <b>+ Senarai</b>.`
+          : `<b>${escapeHtml(formatDmyDate(state.selectedSundayDate))}</b> 还未排歌。<br/>切换到「全部歌库」点击 <b>+ 歌单</b> 即可为该日排歌。`;
       el.sidebarList.innerHTML = `
         <div style="padding: 24px 12px; text-align: center; color: var(--text-secondary); font-size: 13px; line-height:1.6;">
           ${isJoint ? tr('emptyJointEvent') : emptyNormalHtml}
@@ -3623,6 +3702,7 @@ function detectSectionLanguage(label) {
   const s = String(label || '').toLowerCase();
   if (/中文|华语|國語|国语|mandarin|chinese|\(zh\)|·\s*zh\b/.test(s)) return 'zh';
   if (/英文|英语|english|\(en\)|·\s*en\b/.test(s)) return 'en';
+  if (/马来|馬來|malay|bahasa|\bbm\b|\(ms\)|·\s*ms\b/.test(s)) return 'ms';
   if (/淡米尔|淡米爾|tamil|தமிழ்|\(ta\)|·\s*ta\b/.test(s)) return 'ta';
   return null;
 }
@@ -3635,12 +3715,15 @@ function renderStage() {
   if (!song) {
     const emptyTitle = state.ui.lang === 'en'
       ? 'No Songs in This Section Yet'
+      : state.ui.lang === 'ms' ? 'Tiada Lagu Dalam Bahagian Ini'
       : state.ui.lang === 'ta' ? 'இந்த பிரிவில் பாடல்கள் இல்லை' : '本部门歌库暂无歌曲';
     const emptyHint = state.ui.lang === 'en'
       ? 'Tap "+ Add Song / YouTube Import" on the left to build this section\'s songbook, or tap "🤝 Joint Worship" to access songs across all departments.'
-      : state.ui.lang === 'ta'
-        ? 'புதிய பாடலைச் சேர்க்க "+ பாடல் சேர்" அழுத்தவும், அல்லது அனைத்து பிரிவு பாடல்களுக்கும் "🤝 இணைந்த ஆராதனை" அழுத்தவும்.'
-        : '点击左侧「+ 新增歌曲 / YouTube导入」即可建立本部门专属歌库；如需跨部门合作或调用其他部门歌曲，请点击左侧「🤝 进入联合敬拜」。';
+      : state.ui.lang === 'ms'
+        ? 'Tekan "+ Tambah Lagu / YouTube" di sebelah kiri untuk membina pustaka lagu bahagian ini, atau tekan "🤝 Pujian Bersama" untuk lagu semua bahagian.'
+        : state.ui.lang === 'ta'
+          ? 'புதிய பாடலைச் சேர்க்க "+ பாடல் சேர்" அழுத்தவும், அல்லது அனைத்து பிரிவு பாடல்களுக்கும் "🤝 இணைந்த ஆராதனை" அழுத்தவும்.'
+          : '点击左侧「+ 新增歌曲 / YouTube导入」即可建立本部门专属歌库；如需跨部门合作或调用其他部门歌曲，请点击左侧「🤝 进入联合敬拜」。';
     el.songTitle.textContent = emptyTitle;
     el.songMeta.textContent = '';
     el.btnBpmFlash.hidden = true;
@@ -3662,14 +3745,15 @@ function renderStage() {
   const { origKey, broadcastKey, usingBroadcast, transposeSteps, soundingKey, capo, displayShift, playedKey } = keys;
   const isMinorSong = origKey.endsWith('m');
   const isEn = state.ui.lang === 'en';
+  const isMs = state.ui.lang === 'ms';
   const isTa = state.ui.lang === 'ta';
   const isBassRootActive = state.servingRole === 'bass' && !state.bassShowFullChords;
 
   el.songTitle.textContent = getDisplaySongTitle(song);
-  const origLabel = isEn ? 'Orig Key' : isTa ? 'அசல்' : '原调';
+  const origLabel = isEn ? 'Orig Key' : isMs ? 'Nada Asal' : isTa ? 'அசல்' : '原调';
   const bcastMetaLabel = isJoint
-    ? (isEn ? 'Event Key' : isTa ? 'நிகழ்வு சுருதி' : '活动定调')
-    : (isEn ? 'Sunday Key' : isTa ? 'ஞாயிறு சுருதி' : '主日定调');
+    ? (isEn ? 'Event Key' : isMs ? 'Nada Acara' : isTa ? 'நிகழ்வு சுருதி' : '活动定调')
+    : (isEn ? 'Sunday Key' : isMs ? 'Nada Ahad' : isTa ? 'ஞாயிறு சுருதி' : '主日定调');
 
   el.songMeta.textContent = [
     song.artist,
@@ -3712,24 +3796,32 @@ function renderStage() {
   el.capoSelect.value = String(capo);
   const shiftLabel = transposeSteps === 0 ? '' : ` (${transposeSteps > 0 ? '+' : ''}${transposeSteps})`;
   const bcastPrefix = usingBroadcast
-    ? (isJoint ? (isEn ? '📢 Event ' : '📢 活动定调 ') : (isEn ? '📢 Sunday ' : '📢 主日定调 '))
+    ? (isJoint ? (isEn ? '📢 Event ' : isMs ? '📢 Acara ' : '📢 活动定调 ') : (isEn ? '📢 Sunday ' : isMs ? '📢 Ahad ' : '📢 主日定调 '))
     : '';
   if (isBassRootActive) {
     el.keyStatusBadge.textContent = isEn
       ? `${bcastPrefix}Bass Root Key: ${soundingKey}${shiftLabel} (B/D# → D#)`
-      : `${bcastPrefix}Bass 实音 ${soundingKey} 调${shiftLabel}（仅显根音）`;
+      : isMs
+        ? `${bcastPrefix}Nada Asas Bes: ${soundingKey}${shiftLabel} (B/D# → D#)`
+        : `${bcastPrefix}Bass 实音 ${soundingKey} 调${shiftLabel}（仅显根音）`;
   } else if (capo > 0) {
     el.keyStatusBadge.textContent = isEn
       ? `${bcastPrefix}Key ${soundingKey}${shiftLabel} | Capo ${capo} → Play ${playedKey}`
-      : `${bcastPrefix}音高: ${soundingKey}${shiftLabel} | Capo ${capo} → 弹 ${playedKey} 调`;
+      : isMs
+        ? `${bcastPrefix}Nada ${soundingKey}${shiftLabel} | Capo ${capo} → Main ${playedKey}`
+        : `${bcastPrefix}音高: ${soundingKey}${shiftLabel} | Capo ${capo} → 弹 ${playedKey} 调`;
   } else if (transposeSteps !== 0) {
     el.keyStatusBadge.textContent = isEn
       ? `${bcastPrefix}${origKey} → ${soundingKey}${shiftLabel}`
-      : `${bcastPrefix}原调 ${origKey} → 当前 ${soundingKey}${shiftLabel}`;
+      : isMs
+        ? `${bcastPrefix}${origKey} → ${soundingKey}${shiftLabel}`
+        : `${bcastPrefix}原调 ${origKey} → 当前 ${soundingKey}${shiftLabel}`;
   } else {
     el.keyStatusBadge.textContent = isEn
       ? `${bcastPrefix}Original Key ${origKey}`
-      : `${bcastPrefix}原调 ${origKey}（未转调）`;
+      : isMs
+        ? `${bcastPrefix}Nada Asal ${origKey}`
+        : `${bcastPrefix}原调 ${origKey}（未转调）`;
   }
   el.transposeSummaryKey.textContent = el.keyStatusBadge.textContent;
 
@@ -3739,7 +3831,7 @@ function renderStage() {
     el.roleModeBar.hidden = false;
     el.roleModeBar.classList.toggle('bass-active', isBassRootActive);
     el.roleModeText.textContent = tr(rm.bannerKey);
-    el.btnRoleModeSwitch.textContent = isEn ? 'Switch Role' : isTa ? 'பணி மாற்று' : '切换岗位';
+    el.btnRoleModeSwitch.textContent = isEn ? 'Switch Role' : isMs ? 'Tukar Peranan' : isTa ? 'பணி மாற்று' : '切换岗位';
 
     if (state.servingRole === 'bass') {
       el.btnRoleModeAction.hidden = false;
@@ -4183,7 +4275,7 @@ function openJointEventModal(evt = null, presetDate = '') {
     el.inputEventTitle.value = evt.title || '';
     el.inputEventDate.value = evt.date || '';
     el.inputEventRoster.value = evt.roster || '';
-    const secSet = new Set(evt.sections || ['Chinese', 'English', 'Tamil']);
+    const secSet = new Set(evt.sections || ['Chinese', 'English', 'Malay', 'Tamil']);
     document.querySelectorAll('input[name="eventSections"]').forEach((cb) => {
       cb.checked = secSet.has(cb.value);
     });
@@ -4687,6 +4779,7 @@ function renderAdminApprovalsTab(pending) {
           <option value="joint_director"${curVal === 'joint_director' ? ' selected' : ''}>🎖 联合敬拜负责人（可退出删除/恢复）</option>
           <option value="leader:Chinese"${curVal === 'leader:Chinese' ? ' selected' : ''}>⭐ 中文部组长</option>
           <option value="leader:English"${curVal === 'leader:English' ? ' selected' : ''}>⭐ 英文部组长</option>
+          <option value="leader:Malay"${curVal === 'leader:Malay' ? ' selected' : ''}>⭐ 马来文部组长</option>
           <option value="leader:Tamil"${curVal === 'leader:Tamil' ? ' selected' : ''}>⭐ 淡米尔部组长</option>
         `;
         roleSelect.addEventListener('change', async () => {
@@ -5054,10 +5147,11 @@ function bindEvents() {
   }
   el.btnChooseZh.addEventListener('click', () => selectInitialLanguage('zh'));
   el.btnChooseEn.addEventListener('click', () => selectInitialLanguage('en'));
+  el.btnChooseMs.addEventListener('click', () => selectInitialLanguage('ms'));
   el.btnChooseTa.addEventListener('click', () => selectInitialLanguage('ta'));
 
   el.btnLangToggle.addEventListener('click', () => {
-    const order = ['zh', 'en', 'ta'];
+    const order = ['zh', 'en', 'ms', 'ta'];
     const nextIdx = (order.indexOf(state.ui.lang) + 1) % order.length;
     state.ui.lang = order[nextIdx];
     if (!state.inspectMode.active) {
@@ -5066,7 +5160,12 @@ function bindEvents() {
     saveUiPrefs();
     applySingleLanguageToGates();
     renderAll();
-    const labelMap = { zh: '已切换为简体中文', en: 'Switched to English', ta: 'தமிழுக்கு மாற்றப்பட்டது' };
+    const labelMap = {
+      zh: '已切换为简体中文',
+      en: 'Switched to English',
+      ms: 'Ditukar ke Bahasa Malaysia',
+      ta: 'தமிழுக்கு மாற்றப்பட்டது'
+    };
     showToast(labelMap[state.ui.lang]);
   });
 
@@ -5580,7 +5679,7 @@ function bindEvents() {
     const date = el.inputEventDate.value.trim();
     const roster = el.inputEventRoster.value.trim();
     const checkedSecs = [...document.querySelectorAll('input[name="eventSections"]:checked')].map((c) => c.value);
-    const sections = checkedSecs.length > 0 ? checkedSecs : ['Chinese', 'English', 'Tamil'];
+    const sections = checkedSecs.length > 0 ? checkedSecs : ['Chinese', 'English', 'Malay', 'Tamil'];
     const checkedRoles = [...document.querySelectorAll('input[name="jointEventRoles"]:checked')].map((c) => c.value);
     const servingRoles = checkedRoles.length > 0 ? checkedRoles : [...ALL_SERVING_ROLES];
 
@@ -5645,6 +5744,7 @@ function bindEvents() {
     if (!state.user) return;
     el.profileError.hidden = true;
     const isEn = state.ui.lang === 'en';
+    const isMs = state.ui.lang === 'ms';
 
     const name = el.inputProfileName.value.trim();
     const selectedRadio = document.querySelector('input[name="profileSection"]:checked');
@@ -5652,24 +5752,24 @@ function bindEvents() {
     const otherSection = el.inputOtherSection.value.trim();
 
     if (!name) {
-      el.profileError.textContent = isEn ? 'Please enter your name.' : '请填写您的名字。';
+      el.profileError.textContent = isEn ? 'Please enter your name.' : isMs ? 'Sila masukkan nama anda.' : '请填写您的名字。';
       el.profileError.hidden = false;
       return;
     }
     if (!section) {
-      el.profileError.textContent = isEn ? 'Please select your section.' : '请选择您的部门。';
+      el.profileError.textContent = isEn ? 'Please select your section.' : isMs ? 'Sila pilih bahagian anda.' : '请选择您的部门。';
       el.profileError.hidden = false;
       return;
     }
     if (section === 'Others' && !otherSection) {
-      el.profileError.textContent = isEn ? 'Please specify where you are from.' : '选择「其他」时请填写您来自哪一个教会或部门。';
+      el.profileError.textContent = isEn ? 'Please specify where you are from.' : isMs ? 'Sila nyatakan gereja atau kumpulan anda.' : '选择「其他」时请填写您来自哪一个教会或部门。';
       el.profileError.hidden = false;
       el.inputOtherSection.focus();
       return;
     }
 
     el.btnSaveProfile.disabled = true;
-    el.btnSaveProfile.textContent = isEn ? 'Saving...' : '正在保存...';
+    el.btnSaveProfile.textContent = isEn ? 'Saving...' : isMs ? 'Menyimpan...' : '正在保存...';
     try {
       if (state.editingOwnProfile && state.myProfile) {
         if (state.inspectMode.active) {
@@ -6655,22 +6755,24 @@ async function init() {
     !el.btnConfirmDownload ||
     !el.btnToggleTranspose ||
     !el.btnToggleSidebarTools ||
+    !el.btnChooseMs ||
+    !el.deptPillMs ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v36') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v36', '1');
+      if (sessionStorage.getItem('wc_html_heal_v37') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v37', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=36`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=37`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v36'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v37'); } catch {}
   }
 
   capturePendingUrlParams();
