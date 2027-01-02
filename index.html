@@ -12,7 +12,18 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=37" />
+  <link rel="stylesheet" href="./styles.css?v=38" />
+  <script>
+    (function () {
+      try {
+        var hasLang = localStorage.getItem('wc_lang_chosen_v1') === '1';
+        var hasUrlHint = /[?&](?:lang=(?:zh|en|ms|ta)|section=(?:Chinese|English|Malay|Tamil))(?:&|$)/.test(window.location.search);
+        if (!hasLang && !hasUrlHint) {
+          document.documentElement.classList.add('first-visit-lang-gate');
+        }
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body class="chord-yellow">
   <!-- Codegrid / Realevate-Inspired Boot Intro (Plays IMMEDIATELY during app load — replaces separate loading screen!) -->
@@ -93,15 +104,14 @@
     </div>
   </div>
 
-  <!-- Mandatory Google Login / Sign Up Gate -->
+  <!-- Mandatory Google Login / Sign Up Gate (Localized cleanly to chosen language & detected department!) -->
   <div id="auth-gate" class="auth-gate" hidden>
     <div class="auth-card">
-      <img src="./logo.png?v=23" alt="KAOG中文部" class="auth-logo" />
-      <h1 class="auth-title">KAOG中文部</h1>
-      <div class="auth-sub">敬拜团和弦谱 · Worship Chord Sheets</div>
-      <p class="auth-desc">
-        请使用您的 <strong>Google 账号</strong> 登录或注册。<br/>
-        <span class="bilingual-en">Sign in with your Google account to continue.</span>
+      <img src="./logo.png?v=23" alt="KAOG" class="auth-logo" />
+      <h1 id="auth-gate-title" class="auth-title">KAOG中文部</h1>
+      <div id="auth-gate-sub" class="auth-sub">敬拜团和弦谱</div>
+      <p id="auth-gate-desc" class="auth-desc">
+        请使用您的 <strong>Google 账号</strong> 登录或注册。
       </p>
       <button type="button" id="btn-google-login" class="btn-google">
         <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -110,38 +120,42 @@
           <path fill="#FBBC05" d="M5.25 14.27A7.2 7.2 0 0 1 4.87 12c0-.79.14-1.56.38-2.27V6.64H1.25a12 12 0 0 0 0 10.72l4-3.09z"/>
           <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.25 6.64l4 3.09C6.2 6.88 8.86 4.76 12 4.76z"/>
         </svg>
-        <span>Google 登录 / Sign in with Google</span>
+        <span id="btn-google-login-label">使用 Google 账号登录</span>
       </button>
       <div id="auth-error" class="auth-error" hidden></div>
+      <button type="button" id="btn-auth-change-lang" class="btn-link auth-lang-switch-btn">
+        🌐 切换语言 / Change Language
+      </button>
       <div class="auth-watermark">KAOG 加影神召会 · Kajang Assembly of God</div>
     </div>
   </div>
 
-  <!-- Post-Login Language Choice Gate (Chinese | English | Bahasa Malaysia | Tamil) -->
+  <!-- First-Visit Language & Auto-Department Choice Gate (Shown FIRST before Intro on first visit!) -->
   <div id="lang-gate" class="auth-gate" hidden>
     <div class="auth-card">
       <img src="./logo.png?v=23" alt="KAOG" class="auth-logo auth-logo-sm" />
-      <h1 class="auth-title">选择语言 / Choose Language</h1>
-      <div class="auth-sub">选择后界面将只显示您选择的语言</div>
+      <h1 class="auth-title">KAOG 加影神召会</h1>
+      <div class="auth-sub">选择语言 · Choose Language · Pilih Bahasa · மொழி</div>
       <div class="lang-choice-grid lang-choice-4">
         <button type="button" id="btn-choose-zh" class="lang-choice-card">
           <div class="lang-choice-main">中文</div>
-          <div class="lang-choice-sub">简体中文</div>
+          <div class="lang-choice-sub">中文部 · Chinese</div>
         </button>
         <button type="button" id="btn-choose-en" class="lang-choice-card">
           <div class="lang-choice-main">English</div>
-          <div class="lang-choice-sub">English</div>
+          <div class="lang-choice-sub">English Section</div>
         </button>
         <button type="button" id="btn-choose-ms" class="lang-choice-card">
           <div class="lang-choice-main">Bahasa Malaysia</div>
-          <div class="lang-choice-sub">Malay / BM</div>
+          <div class="lang-choice-sub">马来文部 · BM</div>
         </button>
         <button type="button" id="btn-choose-ta" class="lang-choice-card">
           <div class="lang-choice-main">தமிழ்</div>
-          <div class="lang-choice-sub">Tamil</div>
+          <div class="lang-choice-sub">Tamil Section</div>
         </button>
       </div>
-      <div class="auth-watermark">KAOG 加影神召会</div>
+      <p class="lang-auto-hint">选择后将自动识别对应部门并进入专属开场页<br/>Auto-detects your department &amp; opens your section intro</p>
+      <div class="auth-watermark">KAOG 加影神召会 · Kajang Assembly of God</div>
     </div>
   </div>
 
@@ -1171,6 +1185,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=37"></script>
+  <script type="module" src="./js/app.js?v=38"></script>
 </body>
 </html>
