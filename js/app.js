@@ -426,6 +426,31 @@ function sectionFromProfile(profile) {
   return 'Chinese';
 }
 
+function sectionFromLang(lang) {
+  if (lang === 'en') return 'English';
+  if (lang === 'ms') return 'Malay';
+  if (lang === 'ta') return 'Tamil';
+  return 'Chinese';
+}
+
+function hasExplicitUrlLangOrSection() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qpLang = params.get('lang');
+    if (qpLang === 'zh' || qpLang === 'en' || qpLang === 'ms' || qpLang === 'ta') return true;
+    const qpSec = params.get('section');
+    if (['Chinese', 'English', 'Malay', 'Tamil'].includes(qpSec)) return true;
+  } catch {}
+  if (state.pendingSundayTarget?.section && ['Chinese', 'English', 'Malay', 'Tamil'].includes(state.pendingSundayTarget.section)) {
+    return true;
+  }
+  return false;
+}
+
+function needsFirstVisitLanguageGate() {
+  return !safeGetStorage(STORAGE_KEYS.LANG_CHOSEN) && !hasExplicitUrlLangOrSection();
+}
+
 // DOM Elements
 const el = {
   loginWelcomeOverlay: document.getElementById('login-welcome-overlay'),
@@ -449,7 +474,12 @@ const el = {
 
   authLoading: document.getElementById('auth-loading'),
   authGate: document.getElementById('auth-gate'),
+  authGateTitle: document.getElementById('auth-gate-title'),
+  authGateSub: document.getElementById('auth-gate-sub'),
+  authGateDesc: document.getElementById('auth-gate-desc'),
   btnGoogleLogin: document.getElementById('btn-google-login'),
+  btnGoogleLoginLabel: document.getElementById('btn-google-login-label'),
+  btnAuthChangeLang: document.getElementById('btn-auth-change-lang'),
   authError: document.getElementById('auth-error'),
 
   langGate: document.getElementById('lang-gate'),
@@ -1981,6 +2011,11 @@ function setBootDestination(dest, postEnterAction = null) {
     state.bootPostEnterAction = postEnterAction;
   }
 
+  // First-time visitor is choosing language BEFORE the intro plays: keep #lang-gate cleanly in front!
+  if (state.bootIntroState === 'awaiting-lang') {
+    return;
+  }
+
   if (state.bootIntroState === 'dismissed') {
     // Boot intro is already gone — reveal destination gate immediately
     showOnlyGate(dest === 'pending' ? 'loading' : dest);
@@ -2038,6 +2073,9 @@ function triggerWelcomeEnterPortal() {
     el.loginWelcomeOverlay.hidden = true;
     el.loginWelcomeOverlay.classList.remove('revealed', 'ri-ready', 'zoom-through');
     el.appShell.classList.remove('app-entering', 'app-entered');
+    if (state.bootDestination === 'profile' && el.inputProfileName) {
+      el.inputProfileName.focus();
+    }
     if (typeof cb === 'function') cb();
   }, 940);
   welcomeTimers.push(tDone);
@@ -2734,10 +2772,15 @@ function applySingleLanguageToGates() {
   document.documentElement.lang = lang === 'en' ? 'en' : lang === 'ms' ? 'ms' : lang === 'ta' ? 'ta' : 'zh-CN';
 
   if (lang === 'en') {
+    if (el.authGateTitle) el.authGateTitle.textContent = t('en', 'brandEnglish');
+    if (el.authGateSub) el.authGateSub.textContent = t('en', 'brandSubNormal');
+    if (el.authGateDesc) el.authGateDesc.innerHTML = 'Please sign in with your <strong>Google account</strong> to continue.';
+    if (el.btnGoogleLoginLabel) el.btnGoogleLoginLabel.textContent = 'Sign in with Google';
+    if (el.btnAuthChangeLang) el.btnAuthChangeLang.textContent = '🌐 Change Language / Section';
     el.profileGateTitle.textContent = state.editingOwnProfile ? 'Edit Your Profile' : 'Complete Your Profile';
     el.profileGateSub.textContent = state.editingOwnProfile
       ? 'Update your display name or church section'
-      : 'Select your section to automatically enter your section songbook';
+      : 'Your section has been auto-detected — confirm your details to continue';
     el.labelProfileName.textContent = 'Name *';
     el.inputProfileName.placeholder = 'Enter your name';
     el.labelProfileSection.textContent = 'Section *';
@@ -2755,10 +2798,15 @@ function applySingleLanguageToGates() {
     el.kickedDesc.textContent = 'Your account has been removed by the administrator. Please contact your worship leader if this is a mistake.';
     el.btnKickedLogout.textContent = 'Sign Out';
   } else if (lang === 'ms') {
+    if (el.authGateTitle) el.authGateTitle.textContent = t('ms', 'brandMalay');
+    if (el.authGateSub) el.authGateSub.textContent = t('ms', 'brandSubNormal');
+    if (el.authGateDesc) el.authGateDesc.innerHTML = 'Sila log masuk dengan <strong>akaun Google</strong> anda untuk meneruskan.';
+    if (el.btnGoogleLoginLabel) el.btnGoogleLoginLabel.textContent = 'Log masuk dengan Google';
+    if (el.btnAuthChangeLang) el.btnAuthChangeLang.textContent = '🌐 Tukar Bahasa / Bahagian';
     el.profileGateTitle.textContent = state.editingOwnProfile ? 'Sunting Profil Anda' : 'Lengkapkan Profil Anda';
     el.profileGateSub.textContent = state.editingOwnProfile
       ? 'Kemas kini nama atau bahagian gereja anda'
-      : 'Pilih bahagian anda untuk memasuki pustaka lagu bahagian secara automatik';
+      : 'Bahagian anda telah dikesan secara automatik — sahkan maklumat untuk masuk';
     el.labelProfileName.textContent = 'Nama *';
     el.inputProfileName.placeholder = 'Masukkan nama anda';
     el.labelProfileSection.textContent = 'Bahagian *';
@@ -2776,10 +2824,15 @@ function applySingleLanguageToGates() {
     el.kickedDesc.textContent = 'Akaun anda telah dikeluarkan oleh pentadbir. Sila hubungi pemimpin pujian jika ini satu kesilapan.';
     el.btnKickedLogout.textContent = 'Log Keluar';
   } else if (lang === 'ta') {
+    if (el.authGateTitle) el.authGateTitle.textContent = t('ta', 'brandTamil');
+    if (el.authGateSub) el.authGateSub.textContent = t('ta', 'brandSubNormal');
+    if (el.authGateDesc) el.authGateDesc.innerHTML = 'தொடர உங்கள் <strong>Google கணக்கில்</strong> உள்நுழையவும்.';
+    if (el.btnGoogleLoginLabel) el.btnGoogleLoginLabel.textContent = 'Google கணக்கில் உள்நுழைக';
+    if (el.btnAuthChangeLang) el.btnAuthChangeLang.textContent = '🌐 மொழி / பிரிவு மாற்று';
     el.profileGateTitle.textContent = state.editingOwnProfile ? 'சுயவிவரத்தைத் திருத்து' : 'சுயவிவரத்தை பூர்த்தி செய்க';
     el.profileGateSub.textContent = state.editingOwnProfile
       ? 'உங்கள் பெயர் அல்லது பிரிவை மாற்றவும்'
-      : 'உங்கள் பிரிவைத் தேர்ந்தெடுத்து பாடல் புத்தகத்தில் நுழையவும்';
+      : 'உங்கள் பிரிவு தானாக தேர்ந்தெடுக்கப்பட்டது — தொடர உறுதிப்படுத்தவும்';
     el.labelProfileName.textContent = 'பெயர் *';
     el.inputProfileName.placeholder = 'உங்கள் பெயரை உள்ளிடவும்';
     el.labelProfileSection.textContent = 'பிரிவு *';
@@ -2797,10 +2850,15 @@ function applySingleLanguageToGates() {
     el.kickedDesc.textContent = 'நிர்வாகியால் உங்கள் கணக்கு நீக்கப்பட்டது. இது தவறு எனில் ஆராதனைத் தலைவரைத் தொடர்பு கொள்ளவும்.';
     el.btnKickedLogout.textContent = 'வெளியேறு';
   } else {
+    if (el.authGateTitle) el.authGateTitle.textContent = t('zh', 'brandChinese');
+    if (el.authGateSub) el.authGateSub.textContent = t('zh', 'brandSubNormal');
+    if (el.authGateDesc) el.authGateDesc.innerHTML = '请使用您的 <strong>Google 账号</strong> 登录或注册。';
+    if (el.btnGoogleLoginLabel) el.btnGoogleLoginLabel.textContent = '使用 Google 账号登录';
+    if (el.btnAuthChangeLang) el.btnAuthChangeLang.textContent = '🌐 切换语言 / 部门';
     el.profileGateTitle.textContent = state.editingOwnProfile ? '修改个人资料' : '完善个人资料';
     el.profileGateSub.textContent = state.editingOwnProfile
       ? '更新您的名字或所属部门（切换部门后将进入该部门歌库）'
-      : '选择您的部门后，将自动进入该部门专属敬拜系统';
+      : '已根据您的语言自动匹配对应部门，确认名字即可进入本部门歌库';
     el.labelProfileName.textContent = '名字 *';
     el.inputProfileName.placeholder = '请输入您的名字';
     el.labelProfileSection.textContent = '部门 *';
@@ -2830,7 +2888,8 @@ function openProfileGate(user, isEditMode = false) {
 
   const existing = state.myProfile;
   el.inputProfileName.value = (isEditMode && existing?.name) ? existing.name : (user.displayName || '');
-  const curSection = (isEditMode && existing?.section) ? existing.section : '';
+  // Auto-detect department from user's chosen language on first-time onboarding (user can still adjust if needed!)
+  const curSection = (isEditMode && existing?.section) ? existing.section : sectionFromLang(state.ui.lang);
   const curOther = (isEditMode && existing?.otherSection) ? existing.otherSection : '';
 
   document.querySelectorAll('input[name="profileSection"]').forEach((r) => {
@@ -2840,7 +2899,9 @@ function openProfileGate(user, isEditMode = false) {
   el.otherSectionWrap.hidden = !isOthers;
   el.inputOtherSection.required = isOthers;
   el.inputOtherSection.value = isOthers ? curOther : '';
-  el.inputProfileName.focus();
+  if (state.bootIntroState === 'dismissed') {
+    el.inputProfileName.focus();
+  }
 }
 
 async function handleSignedInUser(user) {
@@ -2853,7 +2914,7 @@ async function handleSignedInUser(user) {
   state.leaderSection = '';
   state.myEditRequest = null;
 
-  if (!safeGetStorage(STORAGE_KEYS.LANG_CHOSEN)) {
+  if (needsFirstVisitLanguageGate()) {
     setBootDestination('lang');
     return;
   }
@@ -5139,16 +5200,44 @@ function bindEvents() {
   });
 
   async function selectInitialLanguage(lang) {
+    const wasAwaitingFirstLang = state.bootIntroState === 'awaiting-lang';
     state.ui.lang = lang;
+    // Auto-detect corresponding church department immediately from chosen language!
+    state.activeSection = sectionFromLang(lang);
     safeSetStorage(STORAGE_KEYS.LANG_CHOSEN, '1');
     saveUiPrefs();
     applySingleLanguageToGates();
+    applyUiPreferences();
+
+    if (wasAwaitingFirstLang) {
+      // Hide language gate & immediately launch the matched department's Boot Intro (with its own covers, marquee & logo)!
+      el.langGate.hidden = true;
+      if (state.user) {
+        state.bootDestination = 'pending';
+      } else if (state.bootDestination === 'lang') {
+        state.bootDestination = 'auth';
+      }
+      startBootIntroAnimation();
+      if (state.user) {
+        await continuePostLanguageSignIn(state.user);
+      }
+      return;
+    }
+
     if (state.user) await continuePostLanguageSignIn(state.user);
   }
   el.btnChooseZh.addEventListener('click', () => selectInitialLanguage('zh'));
   el.btnChooseEn.addEventListener('click', () => selectInitialLanguage('en'));
   el.btnChooseMs.addEventListener('click', () => selectInitialLanguage('ms'));
   el.btnChooseTa.addEventListener('click', () => selectInitialLanguage('ta'));
+
+  if (el.btnAuthChangeLang) {
+    el.btnAuthChangeLang.addEventListener('click', () => {
+      state.bootIntroState = 'awaiting-lang';
+      state.bootDestination = 'auth';
+      showOnlyGate('lang');
+    });
+  }
 
   el.btnLangToggle.addEventListener('click', () => {
     const order = ['zh', 'en', 'ms', 'ta'];
@@ -6757,33 +6846,54 @@ async function init() {
     !el.btnToggleSidebarTools ||
     !el.btnChooseMs ||
     !el.deptPillMs ||
+    !el.btnAuthChangeLang ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v37') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v37', '1');
+      if (sessionStorage.getItem('wc_html_heal_v38') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v38', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=37`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=38`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v37'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v38'); } catch {}
   }
 
   capturePendingUrlParams();
   loadPersonalPrefs();
+
+  // If explicit ?lang= or department QR ?section= was given on first visit, sync language & detected department immediately
+  if (hasExplicitUrlLangOrSection()) {
+    const resolvedLang = resolveBootIntroLang();
+    state.ui.lang = resolvedLang;
+    state.activeSection = sectionFromLang(resolvedLang);
+  } else if (safeGetStorage(STORAGE_KEYS.LANG_CHOSEN)) {
+    state.activeSection = sectionFromLang(state.ui.lang);
+  }
+
   applySingleLanguageToGates();
   applyUiPreferences();
   bindEvents();
   registerSW();
 
-  // Start the Codegrid Worship Cover Intro IMMEDIATELY during initial load (no separate Loading screen!)
-  startBootIntroAnimation();
+  // First-time visitor (no saved language & no ?lang=/?section= hint):
+  // Show the 4-language selector FIRST so we auto-detect their department and play THEIR department's intro!
+  if (needsFirstVisitLanguageGate()) {
+    state.bootIntroState = 'awaiting-lang';
+    el.loginWelcomeOverlay.hidden = true;
+    showOnlyGate('lang');
+    document.documentElement.classList.remove('first-visit-lang-gate');
+  } else {
+    document.documentElement.classList.remove('first-visit-lang-gate');
+    // Returning visitor (or direct department QR / ?lang= link): start department Boot Intro immediately during load!
+    startBootIntroAnimation();
+  }
 
   await consumeRedirectLogin();
 
