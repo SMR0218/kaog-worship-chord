@@ -12,10 +12,14 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=39" />
+  <link rel="stylesheet" href="./styles.css?v=40" />
   <script>
     (function () {
       try {
+        if (/[?&]guestPdf=[^&]+/.test(window.location.search)) {
+          document.documentElement.classList.add('guest-pdf-mode');
+          return;
+        }
         var hasLang = localStorage.getItem('wc_lang_chosen_v1') === '1';
         var hasUrlHint = /[?&](?:lang=(?:zh|en|ms|ta)|section=(?:Chinese|English|Malay|Tamil))(?:&|$)/.test(window.location.search);
         if (!hasLang && !hasUrlHint) {
@@ -216,6 +220,30 @@
         </button>
       </form>
       <div class="auth-watermark">KAOG 加影神召会</div>
+    </div>
+  </div>
+
+  <!-- Zero-Login Guest / Congregation Direct Lyrics-Only PDF Gate (?guestPdf=...) -->
+  <div id="guest-pdf-gate" class="auth-gate guest-pdf-gate" hidden>
+    <div class="auth-card guest-pdf-card">
+      <img src="./logo.png?v=23" alt="KAOG" class="auth-logo auth-logo-sm" />
+      <h1 id="guest-pdf-title" class="auth-title">KAOG 敬拜纯歌词歌单</h1>
+      <div id="guest-pdf-sub" class="auth-sub">无需登录 · 自动下载整份纯歌词 PDF（无和弦）</div>
+      <div id="guest-pdf-status" class="guest-pdf-status">⏳ 正在加载歌单并为您生成纯歌词 PDF...</div>
+      <div id="guest-song-preview" class="guest-song-preview" hidden></div>
+      <div class="guest-pdf-actions">
+        <button type="button" id="btn-guest-download-pdf" class="btn btn-primary btn-full btn-lg" disabled>
+          ⬇️ 一键下载纯歌词 PDF（无和弦）
+        </button>
+        <button type="button" id="btn-guest-read-inline" class="btn btn-ghost btn-full" hidden>
+          📖 直接在手机屏幕查看纯歌词
+        </button>
+      </div>
+      <div id="guest-inline-lyrics" class="guest-inline-lyrics" hidden></div>
+      <button type="button" id="btn-guest-go-musician" class="btn-link" style="margin-top:12px;">
+        🎸 我是敬拜团乐手 / 伴唱，前往登录查看和弦谱 →
+      </button>
+      <div class="auth-watermark">KAOG 加影神召会 · Kajang Assembly of God</div>
     </div>
   </div>
 
@@ -1006,6 +1034,37 @@ G        D/F#    Em        Bm
     </div>
   </div>
 
+  <!-- QR Share Audience Choice Menu (Musicians/Vocals Login vs. Guests No-Login Lyrics-Only PDF!) -->
+  <div id="share-type-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="share-type-title">
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="share-type-title">📱 选择分享二维码类型</h2>
+        <button id="btn-close-share-type" class="icon-btn" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="share-type-desc" class="pdf-modal-desc">请选择要生成给「乐手/伴唱」还是「访客/会众」扫码的二维码：</p>
+        <div class="share-type-list">
+          <button type="button" id="btn-share-pick-musician" class="share-type-card musician-card">
+            <div class="share-type-icon">🎸</div>
+            <div class="share-type-text">
+              <div id="share-type-musician-title" class="share-type-card-title">🎸 乐手 / 伴唱专用二维码</div>
+              <div id="share-type-musician-sub" class="share-type-card-sub">扫码登录 Google 进入歌单，实时同步主日定调、选择服侍岗位与看和弦谱</div>
+            </div>
+            <span class="share-type-arrow" aria-hidden="true">→</span>
+          </button>
+          <button type="button" id="btn-share-pick-guest" class="share-type-card guest-card">
+            <div class="share-type-icon">🎁</div>
+            <div class="share-type-text">
+              <div id="share-type-guest-title" class="share-type-card-title">🎁 访客 / 会众专用二维码（免登录）</div>
+              <div id="share-type-guest-sub" class="share-type-card-sub">特别嘉宾与会众无需登录，扫码直接下载本场全部诗歌的「纯歌词版 PDF」（无和弦）</div>
+            </div>
+            <span class="share-type-arrow" aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- QR Code & Share Modal (Works for BOTH Normal Sunday Setlist & Joint Worship Event!) -->
   <div id="event-share-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="event-share-title">
     <div class="modal-card modal-compact">
@@ -1223,6 +1282,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=39"></script>
+  <script type="module" src="./js/app.js?v=40"></script>
 </body>
 </html>
