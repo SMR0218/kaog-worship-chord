@@ -1732,6 +1732,28 @@ body.day-mode .yt-badge {
   }
 }
 
+/* First-visit zero-flash guard: hide Chinese boot intro & immediately show 4-language picker */
+html.first-visit-lang-gate #login-welcome-overlay {
+  display: none !important;
+}
+
+html.first-visit-lang-gate #lang-gate {
+  display: flex !important;
+}
+
+.lang-auto-hint {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #94a3b8;
+}
+
+.auth-lang-switch-btn {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #93c5fd;
+}
+
 /* 3/4-Language Choice Grid */
 .lang-choice-grid.lang-choice-3 {
   grid-template-columns: repeat(3, 1fr);
