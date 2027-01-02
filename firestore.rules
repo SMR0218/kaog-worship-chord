@@ -69,12 +69,12 @@ rules_version = '2';
 //   - songIds: list of string song IDs (required, size <= 200)
 //   - updatedAt: int (> 0) or timestamp (required) - Last modification time
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
-//   - setlistKeys: map<songId, soundingKey> (optional, size <= 200) - Broadcast keys per song
+//   - setlistKeys: map<songId, soundingKey> (optional, size <= 200) - Broadcast keys per song (dynamic songId keys)
 //   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
-//   - cueNotes: map<songId, note> (optional, size <= 200, keys 1..128, values 0..500) - Per-song flow / performance cues
-//   - youtubeLinks: map<songId, url> (optional, size <= 200, keys 1..128, values 0..300) - Per-song practice reference URLs
+//   - cueNotes: map<songId, note> (optional, size <= 200) - Per-song flow / performance cues (dynamic songId keys)
+//   - youtubeLinks: map<songId, url> (optional, size <= 200) - Per-song practice reference URLs (dynamic songId keys)
 //   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for the setlist
-//   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
+//   - rosterNames: map<role, memberName> (optional, size <= 12, keys subset of ['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'], values 0..120) - Optional member names per serving role
 //   - serviceTheme: string (optional, 0..80 chars) - Service theme label (e.g., "异象主日")
 //   - serviceNotes: string (optional, 0..1500 chars) - Full non-band Sunday rundown notes
 //   - leaderNames: list of strings (optional, size <= 5, each 2..60 chars, immutable for designated leaders) - Lowercase normalized worship leader names
@@ -89,12 +89,12 @@ rules_version = '2';
 //   - songIds: list of string song IDs (required, size <= 200)
 //   - updatedAt: int (> 0) or timestamp (required) - Last modification time
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
-//   - setlistKeys: map<songId, soundingKey> (optional, size <= 200, keys 1..128, values 1..12)
+//   - setlistKeys: map<songId, soundingKey> (optional, size <= 200) - Broadcast keys per song (dynamic songId keys)
 //   - sortMode: string (optional, enum ['custom', 'alpha']) - Setlist sort mode
-//   - cueNotes: map<songId, note> (optional, size <= 200, keys 1..128, values 0..500) - Per-song flow / performance cues
-//   - youtubeLinks: map<songId, url> (optional, size <= 200, keys 1..128, values 0..300) - Per-song practice reference URLs
+//   - cueNotes: map<songId, note> (optional, size <= 200) - Per-song flow / performance cues (dynamic songId keys)
+//   - youtubeLinks: map<songId, url> (optional, size <= 200) - Per-song practice reference URLs (dynamic songId keys)
 //   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for that Sunday
-//   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
+//   - rosterNames: map<role, memberName> (optional, size <= 12, keys subset of ['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'], values 0..120) - Optional member names per serving role
 //   - serviceTheme: string (optional, 0..80 chars) - Service theme label (e.g., "异象主日")
 //   - serviceNotes: string (optional, 0..1500 chars) - Full non-band Sunday rundown notes
 //   - leaderNames: list of strings (optional, size <= 5, each 2..60 chars, immutable for designated leaders) - Lowercase normalized worship leader names
@@ -109,12 +109,12 @@ rules_version = '2';
 //   - songIds: list of string song IDs (required, size <= 100) - Event song lineup
 //   - updatedAt: int (> 0) or timestamp (required) - Last modification time
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
-//   - eventKeys: map<songId, soundingKey> (optional, size <= 100, keys 1..128, values 1..12)
-//   - cueNotes: map<songId, note> (optional, size <= 100, keys 1..128, values 0..500)
-//   - youtubeLinks: map<songId, url> (optional, size <= 100, keys 1..128, values 0..300) - Per-song practice reference URLs
+//   - eventKeys: map<songId, soundingKey> (optional, size <= 100) - Broadcast keys per song (dynamic songId keys)
+//   - cueNotes: map<songId, note> (optional, size <= 100) - Per-song flow / performance cues (dynamic songId keys)
+//   - youtubeLinks: map<songId, url> (optional, size <= 100) - Per-song practice reference URLs (dynamic songId keys)
 //   - roster: string (optional, 0..3000 chars) - Serving team roster / notes
 //   - servingRoles: list of strings (optional, size <= 12, each 1..40 chars) - Serving roles / instruments for the event
-//   - rosterNames: map<role, memberName> (optional, size <= 12, keys 1..128, values 0..120) - Optional member names per serving role
+//   - rosterNames: map<role, memberName> (optional, size <= 12, keys subset of ['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'], values 0..120) - Optional member names per serving role
 //   - serviceTheme: string (optional, 0..80 chars) - Service theme label
 //   - serviceNotes: string (optional, 0..1500 chars) - Full non-band rundown notes
 //   - leaderNames: list of strings (optional, size <= 5, each 2..60 chars, immutable for designated leaders) - Lowercase normalized worship leader names
@@ -434,47 +434,26 @@ service cloud.firestore {
         && (listVal.size() < 5 || (isValidString(listVal[4], 1, 128) && listVal[4].trim().size() >= 1));
     }
 
-    function isValidBoundedStringMap(mapVal, maxSize, minValLen, maxValLen) {
+    // Dynamic songId-keyed maps (setlistKeys, eventKeys, cueNotes, youtubeLinks):
+    // In Firestore Rules v2, map.keys() returns a non-indexable rules.Set, so arbitrary
+    // dynamic keys cannot be indexed with [idx]. Enforce map type and entry-count cap.
+    function isValidBoundedMap(mapVal, maxSize) {
       return mapVal is map
-        && mapVal.size() <= maxSize
-        && (
-          mapVal.size() == 0
-          || (
-            isValidString(mapVal.keys()[0], 1, 128)
-            && isValidString(mapVal[mapVal.keys()[0]], minValLen, maxValLen)
-            && isValidString(mapVal.keys()[mapVal.size() - 1], 1, 128)
-            && isValidString(mapVal[mapVal.keys()[mapVal.size() - 1]], minValLen, maxValLen)
-          )
-        );
+        && mapVal.size() <= maxSize;
     }
 
-    function isValidRosterEntry(mapVal, keys, idx) {
-      return keys.size() <= idx
-        || (
-          isValidString(keys[idx], 1, 128)
-          && isValidString(mapVal[keys[idx]], 0, 120)
-        );
-    }
-
-    function isValidRosterNamesEntries(mapVal, keys) {
-      return isValidRosterEntry(mapVal, keys, 0)
-        && isValidRosterEntry(mapVal, keys, 1)
-        && isValidRosterEntry(mapVal, keys, 2)
-        && isValidRosterEntry(mapVal, keys, 3)
-        && isValidRosterEntry(mapVal, keys, 4)
-        && isValidRosterEntry(mapVal, keys, 5)
-        && isValidRosterEntry(mapVal, keys, 6)
-        && isValidRosterEntry(mapVal, keys, 7)
-        && isValidRosterEntry(mapVal, keys, 8)
-        && isValidRosterEntry(mapVal, keys, 9)
-        && isValidRosterEntry(mapVal, keys, 10)
-        && isValidRosterEntry(mapVal, keys, 11);
-    }
-
+    // Roster names map strictly allows the 7 canonical serving role keys (zero Set indexing).
     function isValidRosterNamesMap(mapVal) {
       return mapVal is map
         && mapVal.size() <= 12
-        && isValidRosterNamesEntries(mapVal, mapVal.keys());
+        && mapVal.keys().hasOnly(['leader', 'vocals', 'drums', 'piano1', 'piano2', 'guitar', 'bass'])
+        && (!('leader' in mapVal) || isValidString(mapVal.leader, 0, 120))
+        && (!('vocals' in mapVal) || isValidString(mapVal.vocals, 0, 120))
+        && (!('drums' in mapVal) || isValidString(mapVal.drums, 0, 120))
+        && (!('piano1' in mapVal) || isValidString(mapVal.piano1, 0, 120))
+        && (!('piano2' in mapVal) || isValidString(mapVal.piano2, 0, 120))
+        && (!('guitar' in mapVal) || isValidString(mapVal.guitar, 0, 120))
+        && (!('bass' in mapVal) || isValidString(mapVal.bass, 0, 120));
     }
 
     function isValidSetlistDocId(docId) {
@@ -583,13 +562,13 @@ service cloud.firestore {
         )
         && isValidTimestampOrInt(data.updatedAt)
         && isValidString(data.updatedBy, 1, 150)
-        && (!('setlistKeys' in data) || isValidBoundedStringMap(data.setlistKeys, 200, 1, 12))
+        && (!('setlistKeys' in data) || isValidBoundedMap(data.setlistKeys, 200))
         && (
           !('sortMode' in data)
           || (data.sortMode is string && data.sortMode in ['custom', 'alpha'])
         )
-        && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 200, 0, 500))
-        && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 200, 0, 300))
+        && (!('cueNotes' in data) || isValidBoundedMap(data.cueNotes, 200))
+        && (!('youtubeLinks' in data) || isValidBoundedMap(data.youtubeLinks, 200))
         && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
         && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
         && (!('serviceTheme' in data) || isValidString(data.serviceTheme, 0, 80))
@@ -622,13 +601,13 @@ service cloud.firestore {
         )
         && isValidTimestampOrInt(data.updatedAt)
         && isValidString(data.updatedBy, 1, 150)
-        && (!('setlistKeys' in data) || isValidBoundedStringMap(data.setlistKeys, 200, 1, 12))
+        && (!('setlistKeys' in data) || isValidBoundedMap(data.setlistKeys, 200))
         && (
           !('sortMode' in data)
           || (data.sortMode is string && data.sortMode in ['custom', 'alpha'])
         )
-        && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 200, 0, 500))
-        && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 200, 0, 300))
+        && (!('cueNotes' in data) || isValidBoundedMap(data.cueNotes, 200))
+        && (!('youtubeLinks' in data) || isValidBoundedMap(data.youtubeLinks, 200))
         && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
         && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
         && (!('serviceTheme' in data) || isValidString(data.serviceTheme, 0, 80))
@@ -661,9 +640,9 @@ service cloud.firestore {
             && isValidString(data.songIds[data.songIds.size() - 1], 1, 128)
           )
         )
-        && (!('eventKeys' in data) || isValidBoundedStringMap(data.eventKeys, 100, 1, 12))
-        && (!('cueNotes' in data) || isValidBoundedStringMap(data.cueNotes, 100, 0, 500))
-        && (!('youtubeLinks' in data) || isValidBoundedStringMap(data.youtubeLinks, 100, 0, 300))
+        && (!('eventKeys' in data) || isValidBoundedMap(data.eventKeys, 100))
+        && (!('cueNotes' in data) || isValidBoundedMap(data.cueNotes, 100))
+        && (!('youtubeLinks' in data) || isValidBoundedMap(data.youtubeLinks, 100))
         && (!('roster' in data) || isValidString(data.roster, 0, 3000))
         && (!('servingRoles' in data) || isValidServingRolesList(data.servingRoles))
         && (!('rosterNames' in data) || isValidRosterNamesMap(data.rosterNames))
