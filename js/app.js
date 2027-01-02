@@ -30,7 +30,7 @@ import {
 import { convertTwoLineToChordPro, parseChordProForRender } from './parser.js';
 import { downloadSongAsPdf, downloadSetlistBundleAsPdf } from './pdf.js?v=21';
 import { compareWorshipSongs, sortWorshipSongs } from './sort.js';
-import { t } from './i18n.js?v=35';
+import { t } from './i18n.js?v=36';
 import {
   lookupYouTubeSongWithVerification,
   formatKnownBilingualTitle,
@@ -270,7 +270,9 @@ const state = {
     chordColor: 'yellow',
     themeMode: 'night',
     stageFocus: false,
-    sidebarCollapsedDesktop: false
+    sidebarCollapsedDesktop: false,
+    transposeExpanded: false,
+    sidebarToolsExpanded: false
   }
 };
 
@@ -476,6 +478,13 @@ const el = {
   btnOpenSidebar: document.getElementById('btn-open-sidebar'),
   btnCloseSidebar: document.getElementById('btn-close-sidebar'),
 
+  sidebarToolsDrawer: document.getElementById('sidebar-tools-drawer'),
+  btnToggleSidebarTools: document.getElementById('btn-toggle-sidebar-tools'),
+  sidebarToolsLabel: document.getElementById('sidebar-tools-label'),
+  sidebarToolsSummary: document.getElementById('sidebar-tools-summary'),
+  sidebarToolsStateText: document.getElementById('sidebar-tools-state-text'),
+  sidebarLibraryControls: document.getElementById('sidebar-library-controls'),
+
   btnToggleJointMode: document.getElementById('btn-toggle-joint-mode'),
 
   normalCalendarBar: document.getElementById('normal-calendar-bar'),
@@ -563,6 +572,12 @@ const el = {
   btnEditCurrent: document.getElementById('btn-edit-current'),
   btnStageFocus: document.getElementById('btn-stage-focus'),
   btnExitFocus: document.getElementById('btn-exit-focus'),
+
+  transposeToolbar: document.getElementById('transpose-toolbar'),
+  btnToggleTranspose: document.getElementById('btn-toggle-transpose'),
+  transposeToggleLabel: document.getElementById('transpose-toggle-label'),
+  transposeSummaryKey: document.getElementById('transpose-summary-key'),
+  transposeStateText: document.getElementById('transpose-state-text'),
 
   keyButtons: document.getElementById('key-buttons'),
   btnTransposeDown: document.getElementById('btn-transpose-down'),
@@ -956,6 +971,8 @@ function loadPersonalPrefs() {
       state.ui.activeTab = savedUi.activeTab === 'library' ? 'library' : 'setlist';
       state.ui.currentSongId = savedUi.currentSongId || null;
       state.ui.sidebarCollapsedDesktop = Boolean(savedUi.sidebarCollapsedDesktop);
+      state.ui.transposeExpanded = Boolean(savedUi.transposeExpanded);
+      state.ui.sidebarToolsExpanded = Boolean(savedUi.sidebarToolsExpanded);
     }
     const savedRole = safeGetStorage(STORAGE_KEYS.SERVING_ROLE);
     if (savedRole && ALL_SERVING_ROLES.includes(savedRole)) {
@@ -1005,7 +1022,9 @@ function saveUiPrefs() {
     chordColor: state.ui.chordColor,
     activeTab: state.ui.activeTab,
     currentSongId: state.ui.currentSongId,
-    sidebarCollapsedDesktop: state.ui.sidebarCollapsedDesktop
+    sidebarCollapsedDesktop: state.ui.sidebarCollapsedDesktop,
+    transposeExpanded: state.ui.transposeExpanded,
+    sidebarToolsExpanded: state.ui.sidebarToolsExpanded
   }));
 }
 
@@ -3283,7 +3302,26 @@ function applyUiPreferences() {
   el.tabSetlist.classList.toggle('active', state.ui.activeTab === 'setlist');
   el.tabLibrary.classList.toggle('active', state.ui.activeTab === 'library');
   el.searchWrap.style.display = state.ui.activeTab === 'library' ? 'block' : 'none';
-  el.setlistTools.style.display = state.ui.activeTab === 'setlist' ? 'flex' : 'none';
+  el.setlistTools.style.display = 'flex';
+  el.sidebarLibraryControls.classList.toggle('empty-hidden', state.ui.activeTab !== 'library');
+
+  // Collapsible Sidebar Tools Drawer state & compact live summary
+  const toolsOpen = Boolean(state.ui.sidebarToolsExpanded);
+  el.sidebarToolsDrawer.classList.toggle('expanded', toolsOpen);
+  el.btnToggleSidebarTools.setAttribute('aria-expanded', toolsOpen ? 'true' : 'false');
+  el.sidebarToolsLabel.textContent = tr('sidebarToolsLabel');
+  el.sidebarToolsStateText.textContent = toolsOpen ? tr('collapseWord') : tr('expandWord');
+  const activeJointEvt = isJoint ? getActiveJointEvent() : null;
+  el.sidebarToolsSummary.textContent = isJoint
+    ? (activeJointEvt?.title || tr('tabJointEvents'))
+    : dmy.slice(0, 5);
+
+  // Collapsible Transpose / Key Panel state
+  const transOpen = Boolean(state.ui.transposeExpanded);
+  el.transposeToolbar.classList.toggle('expanded', transOpen);
+  el.btnToggleTranspose.setAttribute('aria-expanded', transOpen ? 'true' : 'false');
+  el.transposeToggleLabel.textContent = tr('transposeToggleLabel');
+  el.transposeStateText.textContent = transOpen ? tr('collapseWord') : tr('expandWord');
 }
 
 function getScopedPendingEditRequests() {
@@ -3611,6 +3649,7 @@ function renderStage() {
     el.sheetAttribution.hidden = true;
     el.keyButtons.innerHTML = '';
     el.keyStatusBadge.textContent = '';
+    el.transposeSummaryKey.textContent = '—';
     el.roleModeBar.hidden = true;
     el.normalRosterDetails.hidden = true;
     el.songCueBar.hidden = true;
@@ -3692,6 +3731,7 @@ function renderStage() {
       ? `${bcastPrefix}Original Key ${origKey}`
       : `${bcastPrefix}原调 ${origKey}（未转调）`;
   }
+  el.transposeSummaryKey.textContent = el.keyStatusBadge.textContent;
 
   // Render Serving Role Mode Adaptive Banner
   if (state.servingRole && SERVING_ROLE_META[state.servingRole]) {
@@ -5684,10 +5724,22 @@ function bindEvents() {
     showToast(state.ui.lang === 'en' ? 'Signed out' : '已退出登录');
   });
 
-  // Sidebar & Tabs
+  // Sidebar & Tabs & Collapsible Panels
   el.btnOpenSidebar.addEventListener('click', openSidebar);
   el.btnCloseSidebar.addEventListener('click', closeSidebar);
   el.sidebarBackdrop.addEventListener('click', closeSidebar);
+
+  el.btnToggleSidebarTools.addEventListener('click', () => {
+    state.ui.sidebarToolsExpanded = !state.ui.sidebarToolsExpanded;
+    saveUiPrefs();
+    applyUiPreferences();
+  });
+
+  el.btnToggleTranspose.addEventListener('click', () => {
+    state.ui.transposeExpanded = !state.ui.transposeExpanded;
+    saveUiPrefs();
+    applyUiPreferences();
+  });
 
   el.tabSetlist.addEventListener('click', () => {
     state.ui.activeTab = 'setlist';
@@ -6601,22 +6653,24 @@ async function init() {
     !el.sundayRosterModal ||
     !el.welcomeFooterCopy ||
     !el.btnConfirmDownload ||
+    !el.btnToggleTranspose ||
+    !el.btnToggleSidebarTools ||
     !el.chordDiagramModal
   ) {
     try {
-      if (sessionStorage.getItem('wc_html_heal_v35') !== '1') {
-        sessionStorage.setItem('wc_html_heal_v35', '1');
+      if (sessionStorage.getItem('wc_html_heal_v36') !== '1') {
+        sessionStorage.setItem('wc_html_heal_v36', '1');
         capturePendingUrlParams();
         if ('caches' in window) {
           const keys = await caches.keys();
           await Promise.all(keys.map((k) => caches.delete(k)));
         }
-        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=35`);
+        window.location.replace(`${window.location.origin}${window.location.pathname}?_refresh=36`);
         return;
       }
     } catch {}
   } else {
-    try { sessionStorage.removeItem('wc_html_heal_v35'); } catch {}
+    try { sessionStorage.removeItem('wc_html_heal_v36'); } catch {}
   }
 
   capturePendingUrlParams();
