@@ -161,7 +161,7 @@ function extractInlineKeyAndCues(rawLine) {
       keyOverride = normalizeKey(km[1]);
       return '';
     }
-    if (/^(?:回应|圣餐|奉献|开场|结束|副歌|chorus|bridge|verse|慢|快|升调|接下首)/i.test(clean)) {
+    if (/^(?:回应|圣餐|奉献|开场|结束|副歌|chorus|korus|bridge|verse|慢|快|升调|接下首|perjamuan|persembahan|pembukaan|penutup|respon)/i.test(clean)) {
       cues.push(clean);
       return '';
     }
@@ -240,7 +240,7 @@ export function parseWhatsAppSetlist(rawText, refDate = new Date()) {
 
     // 4. Unnumbered fallback: ignore purely decorative dividers or pure headers like "主日诗歌"
     const strippedPlain = cleanedLead.replace(/[*_~`]/g, '').trim();
-    if (/^(?:主日诗歌|主日歌单|本周歌单|诗歌|歌单|敬拜诗歌|sunday\s*setlist|worship\s*songs?)$/i.test(strippedPlain)) {
+    if (/^(?:主日诗歌|主日歌单|本周歌单|诗歌|歌单|敬拜诗歌|sunday\s*setlist|worship\s*songs?|lagu\s*ibadah|lagu\s*pujian|senarai\s*lagu)$/i.test(strippedPlain)) {
       if (!headerLabel) headerLabel = strippedPlain;
       continue;
     }
