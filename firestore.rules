@@ -26,7 +26,7 @@ rules_version = '2';
 //     or archive/restore jointEvents.
 //   - Section Leader: Approved Editor whose approvedEditors/{request.auth.uid}
 //     has role == 'section_leader' and leaderSection in ['Chinese', 'English',
-//     'Tamil']. Delegated departmental reviewer who can list editRequests and
+//     'Malay', 'Tamil']. Delegated departmental reviewer who can list editRequests and
 //     approvedEditors, get individual users/{uid} docs to check applicant
 //     sections, approve/update/revoke normal 'editor' roles (never creating,
 //     modifying, demoting, or deleting a 'section_leader' or 'joint_director')
@@ -58,13 +58,13 @@ rules_version = '2';
 //   - content: string (required, 1..30000 chars) - ChordPro sheet content
 //   - updatedAt: int (> 0) or timestamp (required) - Last modification time
 //   - updatedBy: string (required, 1..150 chars) - Editor display/email/uid
-//   - section: string (optional, enum ['Chinese', 'English', 'Tamil', 'Joint']) - Department tag
+//   - section: string (optional, enum ['Chinese', 'English', 'Malay', 'Tamil', 'Joint']) - Department tag
 //   - deleted: bool (optional) - Soft-delete / Trash flag (must be false/absent on create)
 //   - deletedAt: int (> 0) or timestamp (optional) - Soft-delete timestamp
 //   - deletedBy: string (optional, 0..150 chars) - Who moved song to Trash
 //
 // Collection: config
-// Document ID: 'setlist', 'setlist_Chinese', 'setlist_English', or 'setlist_Tamil'
+// Document ID: 'setlist', 'setlist_Chinese', 'setlist_English', 'setlist_Malay', or 'setlist_Tamil'
 // Fields:
 //   - songIds: list of string song IDs (required, size <= 200)
 //   - updatedAt: int (> 0) or timestamp (required) - Last modification time
@@ -81,10 +81,10 @@ rules_version = '2';
 //   - leaderUids: list of strings (optional, size <= 5, each 1..128 chars, immutable for designated leaders) - Verified Firebase UIDs of designated worship leaders
 //
 // Collection: sundaySetlists
-// Document ID: {section}_{YYYY-MM-DD} (e.g., Chinese_2027-01-10, English_2027-01-10, Tamil_2027-01-10)
+// Document ID: {section}_{YYYY-MM-DD} (e.g., Chinese_2027-01-10, English_2027-01-10, Malay_2027-01-10, Tamil_2027-01-10)
 // Advance calendar-scheduled Sunday worship setlists per department.
 // Fields:
-//   - section: string (required, immutable via docId, enum ['Chinese', 'English', 'Tamil'])
+//   - section: string (required, immutable via docId, enum ['Chinese', 'English', 'Malay', 'Tamil'])
 //   - date: string (required, immutable via docId, 10 chars, YYYY-MM-DD)
 //   - songIds: list of string song IDs (required, size <= 200)
 //   - updatedAt: int (> 0) or timestamp (required) - Last modification time
@@ -137,7 +137,7 @@ rules_version = '2';
 //   - approvedAt: int (> 0) or timestamp (required) - Approval timestamp
 //   - approvedBy: string (required, 1..150 chars) - Approver identifier
 //   - role: string (optional, enum ['editor', 'section_leader', 'joint_director']) - Editor tier
-//   - leaderSection: string (optional, enum ['', 'Chinese', 'English', 'Tamil']) - Managed section
+//   - leaderSection: string (optional, enum ['', 'Chinese', 'English', 'Malay', 'Tamil']) - Managed section
 //
 // Collection: editRequests
 // Document ID: {uid} (Firebase Auth UID of the requester)
@@ -165,7 +165,7 @@ rules_version = '2';
 //   - name: string (required, 1..120 chars, non-blank)
 //   - displayName: string (required, 0..120 chars)
 //   - photoURL: string (required, 0..500 chars, empty or http(s) URL)
-//   - section: string (required, enum ['Chinese', 'English', 'Tamil', 'Others'])
+//   - section: string (required, enum ['Chinese', 'English', 'Malay', 'Tamil', 'Others'])
 //   - otherSection: string (required, 0..120 chars; >= 1 non-blank char if section == 'Others')
 //   - profileCompleted: bool (required, immutable, == true)
 //   - visitCount: int (required, == 1 on create; owner update +0 or +1, <= 1000000)
@@ -252,7 +252,7 @@ service cloud.firestore {
 
     function isSectionLeaderForUser(targetUid) {
       return isSectionLeader()
-        && myLeaderSection() in ['Chinese', 'English', 'Tamil']
+        && myLeaderSection() in ['Chinese', 'English', 'Malay', 'Tamil']
         && exists(/databases/$(database)/documents/users/$(targetUid))
         && get(/databases/$(database)/documents/users/$(targetUid)).data.get('section', '') == myLeaderSection();
     }
@@ -420,7 +420,7 @@ service cloud.firestore {
     }
 
     function isValidSetlistDocId(docId) {
-      return docId in ['setlist', 'setlist_Chinese', 'setlist_English', 'setlist_Tamil'];
+      return docId in ['setlist', 'setlist_Chinese', 'setlist_English', 'setlist_Malay', 'setlist_Tamil'];
     }
 
     function isValidTimestampOrInt(value) {
@@ -461,7 +461,7 @@ service cloud.firestore {
         && isValidString(data.content, 1, 30000)
         && isValidTimestampOrInt(data.updatedAt)
         && isValidString(data.updatedBy, 1, 150)
-        && (!('section' in data) || (data.section is string && data.section in ['Chinese', 'English', 'Tamil', 'Joint']))
+        && (!('section' in data) || (data.section is string && data.section in ['Chinese', 'English', 'Malay', 'Tamil', 'Joint']))
         && (!('deleted' in data) || data.deleted is bool)
         && (!('deletedAt' in data) || isValidTimestampOrInt(data.deletedAt))
         && (!('deletedBy' in data) || isValidString(data.deletedBy, 0, 150));
@@ -511,7 +511,7 @@ service cloud.firestore {
       return hasRequiredFields(requiredFields)
         && hasOnlyAllowedFields(allowedFields)
         && data.section is string
-        && data.section in ['Chinese', 'English', 'Tamil']
+        && data.section in ['Chinese', 'English', 'Malay', 'Tamil']
         && isValidString(data.date, 10, 10)
         && data.date.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$')
         && docId == data.section + '_' + data.date
@@ -599,7 +599,7 @@ service cloud.firestore {
         && isValidTimestampOrInt(data.approvedAt)
         && isValidString(data.approvedBy, 1, 150)
         && (!('role' in data) || (data.role is string && data.role in ['editor', 'section_leader', 'joint_director']))
-        && (!('leaderSection' in data) || (data.leaderSection is string && data.leaderSection in ['', 'Chinese', 'English', 'Tamil']));
+        && (!('leaderSection' in data) || (data.leaderSection is string && data.leaderSection in ['', 'Chinese', 'English', 'Malay', 'Tamil']));
     }
 
     function isValidEditRequestCore(data, uid) {
@@ -644,7 +644,7 @@ service cloud.firestore {
         && isValidString(data.photoURL, 0, 500)
         && (data.photoURL == '' || isValidUrl(data.photoURL))
         && data.section is string
-        && data.section in ['Chinese', 'English', 'Tamil', 'Others']
+        && data.section in ['Chinese', 'English', 'Malay', 'Tamil', 'Others']
         && isValidString(data.otherSection, 0, 120)
         && (data.section != 'Others' || data.otherSection.trim().size() >= 1)
         && data.profileCompleted is bool
