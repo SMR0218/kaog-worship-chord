@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=23" />
-  <link rel="stylesheet" href="./styles.css?v=38" />
+  <link rel="stylesheet" href="./styles.css?v=39" />
   <script>
     (function () {
       try {
@@ -447,7 +447,45 @@
           <button id="btn-theme-mode" class="btn btn-ghost" title="切换日间 / 夜间模式">☀ 日间</button>
           <button id="btn-chord-color" class="btn btn-ghost" title="切换和弦颜色">和弦色</button>
           <button id="btn-download-pdf" class="btn btn-ghost" title="下载 PDF / 投影歌词">📄 下载PDF</button>
-          <button id="btn-lang-toggle" class="btn btn-ghost" title="切换界面语言">EN</button>
+          <div id="lang-switcher-panel" class="lang-collapsible-wrap">
+            <button type="button" id="btn-lang-toggle" class="btn btn-ghost lang-toggle-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="lang-dropdown-menu" title="展开选择界面语言">
+              <span aria-hidden="true">🌐</span>
+              <span id="lang-toggle-label">中文</span>
+              <span class="collapsible-chevron lang-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="lang-dropdown-menu" class="lang-collapsible-menu" role="listbox" aria-label="Language">
+              <div class="lang-collapsible-menu-inner">
+                <button type="button" class="lang-option-btn" data-lang="zh" role="option" aria-selected="false">
+                  <span class="lang-opt-text">
+                    <span class="lang-opt-main">中文</span>
+                    <span class="lang-opt-sub">简体中文</span>
+                  </span>
+                  <span class="lang-opt-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="lang-option-btn" data-lang="en" role="option" aria-selected="false">
+                  <span class="lang-opt-text">
+                    <span class="lang-opt-main">English</span>
+                    <span class="lang-opt-sub">EN</span>
+                  </span>
+                  <span class="lang-opt-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="lang-option-btn" data-lang="ms" role="option" aria-selected="false">
+                  <span class="lang-opt-text">
+                    <span class="lang-opt-main">Bahasa Malaysia</span>
+                    <span class="lang-opt-sub">BM</span>
+                  </span>
+                  <span class="lang-opt-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="lang-option-btn" data-lang="ta" role="option" aria-selected="false">
+                  <span class="lang-opt-text">
+                    <span class="lang-opt-main">தமிழ்</span>
+                    <span class="lang-opt-sub">Tamil</span>
+                  </span>
+                  <span class="lang-opt-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
+            </div>
+          </div>
           <button id="btn-open-inspect" class="btn btn-inspect-trigger" title="最高管理员沙盒巡检模式：查看其他部门功能，操作不保存" hidden>🧪 巡检</button>
           <button id="btn-open-admin" class="btn btn-ghost" title="管理员后台" hidden>
             <span id="admin-header-label">🛡 后台</span> <span id="admin-pending-badge" class="pending-dot" hidden>0</span>
@@ -1185,6 +1223,6 @@ G        D/F#    Em        Bm
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=38"></script>
+  <script type="module" src="./js/app.js?v=39"></script>
 </body>
 </html>
